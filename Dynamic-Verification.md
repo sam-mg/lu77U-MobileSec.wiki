@@ -9,7 +9,7 @@ Phase 2 does two things on the device, in order:
 
 Phase 2 starts when all of these hold:
 
-- The framework is supported (Java or Kotlin).
+- The framework is one that has an analyzer (Java/Kotlin, Flutter, React Native, Cordova, or Xamarin/.NET MAUI).
 - Dynamic verification is enabled in Settings.
 - At least one device is visible to `adb`. Emulators are preferred over physical devices.
 - Static analysis succeeded.
@@ -19,7 +19,7 @@ The two parts then apply independently:
 
 | Part | Extra requirement | Skipped when |
 |---|---|---|
-| Finding verification | The JADX tree is still on disk and there is at least one finding | Reason recorded in `dynamic_session.reason` |
+| Finding verification | Phase 1's decompiled/extracted tree is still on disk and there is at least one finding | Reason recorded in `dynamic_session.reason` |
 | On-device session | The app installs | Reason recorded in `dynamic_session.environment.reason` |
 
 A scan with no static findings still runs the on-device session, since the environment checks and the UI loop do not depend on having something to verify.
@@ -37,7 +37,7 @@ sequenceDiagram
     P-->>V: list of finding ids
     V->>D: install APK, check root, set up frida-server, launch app
     loop until every finding has a verdict or the budget runs out
-        V->>P: context + verdicts so far + pending ids + transcript
+        V->>P: context + transcript + verdicts so far + pending ids
         P-->>V: one action JSON
         V->>D: read_source / adb / frida
         D-->>V: observation (truncated to 4000 chars)
@@ -49,7 +49,7 @@ sequenceDiagram
 
 ## Triage
 
-Running the device loop on a finding that the source already proves wastes tokens and device time. Before the loop, `_classify_needs_verification()` asks the model which findings genuinely need runtime proof.
+Running the device loop on a finding that the source already proves wastes tokens and device time. Before the loop, `_classify_needs_verification()` asks the model which findings need runtime proof.
 
 The prompt states the split explicitly:
 
@@ -77,7 +77,7 @@ A flat budget could not reach a verdict for every finding once there were more t
 
 | Action | Arguments | Behaviour |
 |---|---|---|
-| `read_source` | `path` or `paths`, optional `start_line` | Same paged reader as phase 1, over the same JADX tree. Up to 6 files per batch |
+| `read_source` | `path` or `paths`, optional `start_line` | Same paged reader as phase 1, over the same artifact tree phase 1 produced (JADX/Blutter output, the decompiled bundle, the extracted `assets/www` tree, or the recovered assemblies). Up to 6 files per batch |
 | `adb` | `command` | Runs a validated, package-scoped shell command |
 | `frida` | `script` | Injects a JavaScript snippet into the target app and collects `send()` output |
 | `note` | `text` | Records an observation with no side effect |

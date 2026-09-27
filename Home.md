@@ -1,1 +1,67 @@
-Welcome to the lu77U-MobileSec wiki!
+# lu77U-MobileSec
+
+An Android APK security analysis tool that runs as a local web application.
+
+A scan decompiles or extracts the app's code, runs deterministic scanners over it, hands their hits to several AI agents as a worklist to confirm or refute, partitions the app's call graph so each agent owns a disjoint slice, grades every finding, joins the ones that form an exploit chain, and optionally proves them against a live device using adb and Frida. Output is a JSON result plus HTML and PDF reports.
+
+## Start here
+
+| If you want to | Read |
+|---|---|
+| See the dashboard without installing anything | [UI demo](UI-Demo.md) |
+| Install it and run a first scan | [Installation](Installation.md), then [Getting started](Getting-Started.md) |
+| Understand how a scan works | [Architecture](Architecture.md), then [Static analysis](Static-Analysis.md) |
+| Know why a finding has the severity it does | [Validation and chains](Validation-and-Chains.md) |
+| Read the result JSON | [Reports and data model](Reports.md) |
+| Drive it from code | [HTTP API](HTTP-API.md) |
+| Change or extend it | [Development](Development.md) |
+| Know the rules a contribution has to pass | [Development → repository conventions](Development.md#repository-conventions) |
+| Fix something that broke | [Troubleshooting](Troubleshooting.md) |
+
+## All pages
+
+| Page | Contents |
+|---|---|
+| [Installation](Installation.md) | Python package, external tools (JADX, Blutter, hermes-decomp, react-native-decompiler, ilspycmd, adb, Frida, mitmproxy, objdump), PDF dependencies |
+| [Getting started](Getting-Started.md) | First run, required settings, running a scan, pause/resume, reading results |
+| [Architecture](Architecture.md) | Process model, module map, scan lifecycle, progress phases, cancellation and resume |
+| [Static analysis](Static-Analysis.md) | Detection and dispatch, deterministic scanners, the leads worklist, ownership, the call graph, region partitioning, budgets, the agent loop, coverage reporting, checkpointing, and each framework's own decompiler and code graph |
+| [Validation and chains](Validation-and-Chains.md) | Deduplication, the fourteen mechanical gates, the model review passes, cross-referencing, and exploit chain building |
+| [Dynamic verification](Dynamic-Verification.md) | Triage, device setup, Frida, mitmproxy, the adb allowlist, verdicts |
+| [AI providers](AI-Providers.md) | Provider interface, the key pool, error classification, concurrency and throttling, per-provider configuration, structured output |
+| [Configuration](Configuration.md) | settings.json, agent budget, credential storage, output directory, prompt overrides, skills |
+| [HTTP API](HTTP-API.md) | Every REST endpoint and the scan WebSocket protocol |
+| [Reports and data model](Reports.md) | result.json layout, coverage block, severity and CVSS, the score formula, HTML and PDF generation |
+| [Web UI](Web-UI.md) | SPA structure, scan controls, log panel, build, dev server proxy |
+| [UI demo](UI-Demo.md) | Hosted static demo, running it locally, difference from the real dashboard |
+| [Security model](Security-Model.md) | Trust boundaries and the controls at each one |
+| [Troubleshooting](Troubleshooting.md) | Common failures and what to check |
+| [Development](Development.md) | Repository layout, extension points, test suite, the commenting standard and push gate, release process |
+
+## What it supports
+
+Android only. Five frameworks get the full pipeline of decompilation or extraction, deterministic scanners, a code map and the agent phase: **Java/Kotlin, Flutter, React Native, Cordova, Xamarin/.NET MAUI**.
+
+| Framework | External tool | Without it |
+|---|---|---|
+| Java/Kotlin | JADX (required for every scan) | No scan at all |
+| Flutter | Blutter | Detection-only report |
+| React Native | hermes-decomp **or** react-native-decompiler | Detection-only report |
+| Cordova | none; web assets are plain files in the APK | n/a |
+| Xamarin / .NET MAUI | `ilspycmd` (optional) | Scan still runs, on the assembly strings |
+
+Unity, Unreal, Kony and LibGDX are detected and reported, but not decompiled or analyzed.
+
+## What a scan will tell you
+
+- **Findings**, each tied to a real file and line, with syntax-highlighted source read from disk.
+- **Why each finding sits where it does**: every finding carries a gate result. Nothing is deleted; a finding that fails a gate is demoted, labelled, and excluded from the score.
+- **Exploit chains**, where several weak findings combine into one attack path.
+- **What the scan did not cover**: if the AI phase stopped on a time budget, a step budget or a spent provider quota, the report says so at the top.
+- **Runtime verdicts**, where a device was attached.
+
+Scans are pausable and resumable: the expensive agent phase is checkpointed per region, and a scan interrupted by a crash or Ctrl+C is picked back up on the next start.
+
+## Scope
+
+Documents the code in this repository at version 0.1.4. Android is the only supported platform for analysis targets.

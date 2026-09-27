@@ -9,10 +9,12 @@ The tool runs untrusted input (an APK) through a decompiler, hands the output to
 | Browser to server | HTTP requests | Loopback-only bind, CORS restricted to localhost origins, credentials disabled |
 | Upload and path entry | Filenames, local paths | Filename reduced to a safe basename; path resolved with symlinks followed and required to be inside the home directory on a separator boundary |
 | Static file serving | Request paths | Each path segment matched against a directory listing rather than joined onto a path |
-| Model to filesystem (phase 1) | Tool paths | Every path resolved against the JADX root and rejected on escape |
+| Model to filesystem (phase 1) | Tool paths | Every path resolved against the artifact root (JADX/Blutter output, the decompiled bundle, the extracted `assets/www` tree, or the recovered assemblies) and rejected on escape |
 | Model to device (phase 2) | adb commands | Parsed with `shlex`, dispatched through a verb allowlist, every verb constrained to the target package |
 | Settings to network | `base_url` | Scheme check plus DNS resolution rejected against private, loopback, link-local and unique-local ranges |
-| Logs and responses | Exception text | Provider errors summarized before reaching the client; verbose output scrubbed for credentials |
+| Logs and responses | Exception text | Provider errors summarized before reaching the client; verbose output scrubbed for credentials before it reaches the terminal, the WebSocket and `scan.log` |
+| APK contents to disk | Zip member paths | Cordova `assets/www` and Xamarin assembly extraction refuse any member whose path would escape the destination (zip-slip) |
+| Stored keys to the browser | Reveal request | Full keys are returned one at a time by `POST`, never in a URL or the general settings snapshot |
 
 ## Server exposure
 
@@ -31,7 +33,7 @@ Scan ids are validated against `^[0-9a-f]{12}$` before any folder operation, and
 
 ## The phase 1 sandbox
 
-`AgentTools` resolves every model-supplied path against the JADX output root and raises if the result is neither the root nor beneath it. `objdump` output has the absolute host path replaced with the sandbox-relative one, so local filesystem layout is not disclosed to the model or into the transcript.
+`AgentTools` resolves every model-supplied path against the artifact root (JADX's output for Java/Kotlin, Blutter's for Flutter, the decompiled bundle for React Native, the extracted `assets/www` tree for Cordova) and raises if the result is neither the root nor beneath it. The sandbox logic itself has no framework-specific code; only the `SourceProfile` passed in changes which extensions and noise paths it recognizes. `objdump` output has the absolute host path replaced with the sandbox-relative one, so local filesystem layout is not disclosed to the model or into the transcript.
 
 The only subprocess the phase 1 agent can cause is `objdump -T` on a `.so` file inside the sandbox, with a 15-second timeout and an argument list, not a shell string.
 
@@ -51,9 +53,11 @@ Frida is not constrained by an allowlist: a script runs arbitrary JavaScript ins
 
 ## Credentials
 
+Each provider holds a **pool** of keys, tried in order, so an exhausted quota rotates rather than failing the scan.
+
 Keys are stored in the OS keychain where one exists, and in a Fernet-encrypted file with 0600 permissions where none does. The fallback key file sits beside the ciphertext, so it protects against casual reads rather than against an attacker with filesystem access; the tool prints a one-time warning saying so.
 
-Keys never appear in `settings.json`, and `GET /api/settings` reports only a `has_api_key` boolean.
+Keys never appear in `settings.json`. `GET /api/settings` reports `has_api_key`, `api_key_count` and masked previews only. A full key is returned only by `POST /api/settings/credentials/{provider}/reveal`, one index at a time. POST rather than GET, so the secret is in the request body, not in browser history and access logs.
 
 Two leak paths were closed explicitly:
 
@@ -71,5 +75,6 @@ The tool makes network requests to: the configured AI provider, `api.github.com`
 ## What this does not protect against
 
 - A malicious APK is decompiled and read, not executed on the host. It *is* installed and launched on the device during phase 2, so use a disposable emulator.
+- Scan folders hold the copied APK, the decompiled tree (verbose runs), `scan.log` and `checkpoint/`. Log lines are credential-scrubbed, but decompiled source and checkpoint state are the app's own content, so treat a scan folder as sensitive as the APK it came from.
 - A hostile model response can waste steps and produce false findings. It cannot escape the path sandbox or the adb allowlist, but a Frida script it authors runs inside the target app.
 - Anyone with access to the loopback port has full control. Do not forward it.
