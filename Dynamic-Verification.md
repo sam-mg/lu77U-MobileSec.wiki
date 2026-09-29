@@ -156,7 +156,7 @@ The prompt is explicit that `not_verified` is a legitimate outcome for a real co
 | Push | To `/data/local/tmp/frida-server`, made executable |
 | Tunnel | `adb forward tcp:<28000 + crc32(serial) % 1000> tcp:27042`, so concurrent sessions against different devices do not collide |
 | Verification | `frida-ps` against the tunnel; the process count is reported back |
-| Teardown | `stop_server` runs in a `finally` block, including on cancellation |
+| Teardown | `stop_server` runs in a `finally` block, including on cancellation. A stop that itself fails is logged and appended to the readiness result's message, rather than left silent - a stray `frida-server` keeps running as root on the device otherwise |
 
 ## HTTPS interception check
 

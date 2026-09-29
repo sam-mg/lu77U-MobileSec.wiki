@@ -57,6 +57,8 @@ Each provider holds a **pool** of keys, tried in order, so an exhausted quota ro
 
 Keys are stored in the OS keychain where one exists, and in a Fernet-encrypted file with 0600 permissions where none does. The fallback key file sits beside the ciphertext, so it protects against casual reads rather than against an attacker with filesystem access; the tool prints a one-time warning saying so.
 
+Removing a key clears both stores. A keychain delete that fails for any reason other than "nothing was stored there" prints a warning naming the provider, rather than reporting success while the key is still in the OS keychain.
+
 Keys never appear in `settings.json`. `GET /api/settings` reports `has_api_key`, `api_key_count` and masked previews only. A full key is returned only by `POST /api/settings/credentials/{provider}/reveal`, one index at a time. POST rather than GET, so the secret is in the request body, not in browser history and access logs.
 
 Two leak paths were closed explicitly:

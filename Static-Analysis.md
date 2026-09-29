@@ -79,13 +79,16 @@ A `SourceProfile` ([`analyzers/agent/profiles.py`](../lu77U_MobileSec/analyzers/
 | `injection` | Decompiled Java | SQL by concatenation; escalated to Critical inside a ContentProvider |
 | `secrets` | Every source file | Typed secret patterns and endpoints, downgraded for keys in known config files |
 | `sdk-inventory` | Package layout | 28 SDK signatures with versions; debug SDKs (Flipper, Stetho, LeakCanary, Hyperion) in a release build |
+| `signature-derived-key` | Decompiled Java | The app's own APK signing certificate (`getPackageInfo(..., GET_SIGNATURES)`, `signatures[0]`, `toCharsString()`) read alongside an HMAC/cipher/native call in the same file - a certificate anyone holding the APK can extract, standing in for a secret |
 | `semgrep` | Decompiled Java | The bundled Android rules |
+
+`signature-derived-key` only fires when both shapes are in the same file; reading the certificate on its own to check the app has not been re-signed (the common, safe case) is not reported. [`extractors/signature_derived_key.py`](../lu77U_MobileSec/analyzers/sast/extractors/signature_derived_key.py).
 
 Per-profile selection (`runner._BY_PROFILE`):
 
 | Profile | Scanners |
 |---|---|
-| `java_kotlin` | all eight |
+| `java_kotlin` | all nine |
 | `flutter`, `react_native`, `cordova`, `xamarin` | `manifest`, `secrets` |
 | unknown key | `manifest`, `secrets` (never nothing) |
 

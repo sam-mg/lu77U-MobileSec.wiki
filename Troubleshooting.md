@@ -124,6 +124,8 @@ A failed check does not fail the scan; it means no interception evidence is avai
 
 macOS and Linux need WeasyPrint's native dependencies (Pango and friends). Windows needs Microsoft Edge. See [Installation](Installation.md#pdf-rendering). JSON and HTML are unaffected.
 
+If the comprehensive PDF generator itself fails to import, the error is now a clear `RuntimeError` naming what to install, raised before any generator is constructed. It used to fall back to a differently-shaped generator that does not have the method being called, which crashed with an unrelated `AttributeError`/`TypeError` instead of saying what was actually missing.
+
 ## `inspect_native` returns an error
 
 `objdump is not installed on this host`. Install binutils, or accept that native libraries are listed but not inspected. The agent continues either way.

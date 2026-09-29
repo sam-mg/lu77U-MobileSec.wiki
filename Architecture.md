@@ -46,13 +46,17 @@ lu77U_MobileSec/
 │   ├── xamarin_analyzer.py       .NET assembly recovery + optional C# decompilation
 │   ├── flutter/, react_native/, cordova/, xamarin/   per-framework graph builders
 │   ├── sast/             deterministic scanners: manifest, webview, network config,
-│   │                     TLS, injection, secrets, SDK inventory, Semgrep
+│   │                     TLS, injection, secrets, SDK inventory,
+│   │                     signature-derived-key, Semgrep
 │   └── agent/
 │       ├── agent_loop.py     the bounded tool loop
 │       ├── tools.py          read/search/native + call-graph navigation tools
 │       ├── code_graph.py     class map containers and rendering
 │       ├── ownership.py      which packages are the app's own code
 │       ├── call_graph.py     method-level caller/callee graph + traversal
+│       ├── graph_tables.py   shared vendor-prefix/sink-family tables, kept in their
+│       │                     own module so code_graph, ownership and call_graph can
+│       │                     all import them without an import cycle
 │       ├── partition.py      split the call graph into disjoint regions
 │       ├── fanout.py         run one agent per region in parallel, merge
 │       ├── budget.py         wall-clock Deadline with throttle credit
@@ -78,6 +82,10 @@ lu77U_MobileSec/
 └── frontend/             React + Vite + TypeScript source; builds into web/static
 
 scripts/build_frontend.sh  npm ci + vite build into web/static
+scripts/codeql_scan.sh     the CodeQL push gate; scripts/codeql/ holds its custom
+                           JavaScript suite and local query pack
+scripts/verify_install.sh  the clean-install push gate: fresh venv, pip install -e .,
+                           -v and -V
 tests/                     pytest suite (no device, model or network access)
 ```
 

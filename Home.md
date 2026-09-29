@@ -64,4 +64,4 @@ Scans are pausable and resumable: the expensive agent phase is checkpointed per 
 
 ## Scope
 
-Documents the code in this repository at version 0.1.4. Android is the only supported platform for analysis targets.
+Documents the code in this repository at version 0.1.5. Android is the only supported platform for analysis targets.

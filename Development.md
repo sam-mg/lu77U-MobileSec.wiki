@@ -113,7 +113,7 @@ See [Web UI](Web-UI.md) for structure and the known build gap. The build output 
 ```bash
 pip install -e ".[dev]"
 python -m pytest            # the suite on its own
-./scripts/preflight.sh      # the suite plus the commenting standard, i.e. what the push gate runs
+./scripts/preflight.sh      # the suite plus the commenting standard plus CodeQL plus a clean-install check, i.e. what the push gate runs
 ```
 
 `tests/` covers the parts where a silent regression would be expensive and the behaviour is checkable without a device or a model. A feature or fix is not finished until something would fail if it regressed, and a new rule or check needs tests for the rule itself.
@@ -146,6 +146,7 @@ python -m pytest            # the suite on its own
 | `test_fanout.py` | Region partitioning and the four threading hazards: per-thread context copies, one progress event per region inside the band, a child `ScanCancelled` reaching the parent, collision-free provider log paths, a failing region not costing the others |
 | `test_sast_first.py` | SAST running before the agent and its output becoming the per-region worklist: lead construction, ranking, routing and rendering |
 | `test_source_resolution.py` | `resolve_source_path` against a tree of same-basename twins: refusing rather than guessing, and using the claimed construct to disambiguate |
+| `test_agent_failure_paths.py` | Failure paths across the agent engine: a failing checkpoint or malformed resume state logging rather than losing the region, an androguard class with no access flags surviving the code graph, the shared vendor-prefix/sink-family tables staying identity-equal across modules with no import cycle, a `BaseException` in a fan-out worker still escaping, and SQL-provenance/vendor-tagging/manifest-read failures degrading to a log line |
 
 **Code graphs and decompilers**
 
@@ -184,6 +185,9 @@ python -m pytest            # the suite on its own
 | `test_parsing_and_detection_fixes.py` | Parser and detector defects that lost or mislabelled information with no exception and no log line |
 | `test_analysis_service.py` | Phase 2 orchestration: runtime findings merging, the session running without static findings, progress remapping, failures degrading rather than raising |
 | `test_verify_tools.py` | The phase-2 adb allowlist: prefix stripping, package scoping, traversal and unknown-verb refusals |
+| `test_provider_config_paths.py` | Provider and config edge cases: Ollama with no retries configured returning an error instead of hanging, a keychain delete failure warning while a `PasswordDeleteError` stays silent, the one-time fallback warning printing once, a configured output directory being used and an empty one falling back to the default, and a custom endpoint's model listing falling back to the configured model on failure |
+| `test_web_dynamic_failure_paths.py` | Web server and dynamic-analysis failure paths: killing an orphaned mitmdump process, the firewall helper script's permissions, a failed startup reconciliation or checkpoint write logging rather than being lost, one failing dashboard log subscriber not costing the others, a failed frida-server stop surfacing in both the log and the result, and `KeyboardInterrupt`/`SystemExit` in the analysis thread re-raising instead of being recorded as an ordinary error |
+| `test_detector_and_report_fixes.py` | The comprehensive PDF generator failing to import raising a clear error instead of crashing in its own fallback, a multi-DEX app's class list no longer duplicated once per DEX file, Kony and Unity directory detection actually finding a project, and every public name `validation.taxonomy` exports staying importable |
 | `test_cordova_dvhma.py`, `test_flutter_dvfa.py` | End-to-end against **real** vulnerable-app APKs (below). Both skip when the APK isn't present |
 
 Device work, provider calls, keychain access, and JADX/Blutter/hermes-decomp/react-native-decompiler/ilspycmd are all stubbed; nothing in the suite touches the network, a device, an external tool binary, a live quota, the OS keychain, or the user's settings file. Anything involving a real device, model, or external tool still needs a manual scan:
@@ -255,15 +259,21 @@ Contributions: fork, branch, run `./scripts/preflight.sh`, open a pull request. 
 
 ## The push gate
 
-Two checks run before a push is allowed, and both must pass:
+Four checks run before a push is allowed, and all four must pass:
 
 ```bash
 python scripts/check_comment_style.py    # the commenting standard, over 220 files
 python -m pytest                         # the whole suite
-./scripts/preflight.sh                   # runs both
+./scripts/codeql_scan.sh                 # CodeQL, every finding-producing suite, zero tolerance
+./scripts/verify_install.sh              # a fresh venv, pip install -e ., -v and -V both actually work
+./scripts/preflight.sh                   # runs all four
 ```
 
 [`scripts/check_comment_style.py`](../scripts/check_comment_style.py) is stdlib-only and self-hosting — it satisfies the standard it enforces, which a test asserts. It reports one violation per rule with a file, a symbol and a rule name; `--json` gives a machine-readable form for editor integration.
+
+[`scripts/codeql_scan.sh`](../scripts/codeql_scan.sh) builds a fresh CodeQL database for Python, JavaScript and the GitHub Actions workflows from a clean copy of the tracked (and untracked-but-not-gitignored) tree, then runs `security-and-quality`, `security-experimental` and `code-quality-extended` for the two code languages and `actions-all` for the workflows — every suite CodeQL ships that produces actual findings rather than metrics or model-generator output, which is why the LGTM-family suites are deliberately left out (see the script's own header for exactly why). Any result fails the gate. The CodeQL CLI and its query packs are close to 2GB, so the script installs its own copy on first run into `~/.codeql-lu77u` and CodeQL's default pack cache `~/.codeql/packages`, both outside the repo and both persisted across runs; CI caches the same two paths with `actions/cache` so it isn't redownloaded on every job. There is deliberately no suppression mechanism — CodeQL's usual inline `lgtm[rule-id]` comment would itself be a `#` comment, which [rule 3](../CLAUDE.md) bans, so a finding is fixed or the code is restructured, and nothing is ever dropped from the suites, even where its stock form cannot be satisfied by application code. [`js/untrusted-data-to-external-api-more-sources`](https://codeql.github.com/codeql-query-help/javascript/js-untrusted-data-to-external-api/) is the one case here: its own documentation calls it a manual-audit query with no code-level sanitizer, and direct testing against this repo's real validation (a TypeScript type guard on a fetched array, extracting only primitive fields into a new object, a JSON round trip) confirmed none of it clears the taint, because the query's `Sanitizer` extension point has zero implementations in the shipped library. The documentation's own recommended fix is to extend its safe-API classes rather than sanitize application code, so [`scripts/codeql/lu77u-js-models/`](../scripts/codeql/lu77u-js-models/) is a small local query pack that does exactly that: a real, narrow model addition marking exactly the two packages this codebase's fetch-into-hook pattern hits (`react`, `react-router-dom`) as not being external security boundaries for this concern, since `fetch()` is the actual external call and is already covered as a source everywhere else. [`scripts/codeql/javascript-suite.qls`](../scripts/codeql/javascript-suite.qls) runs that re-modelled copy under the exact same rule id in place of the stock one, so the check still runs against every file and would still catch a real external-API sink — a database driver, a shell, a raw HTTP client — and so do its heuristic siblings, which real validation in this codebase already satisfies unmodified.
+
+[`scripts/verify_install.sh`](../scripts/verify_install.sh) is the slowest gate by a wide margin, because it deliberately reuses nothing: a brand-new venv, `pip install -e .` from cold pulling every dependency straight from PyPI, then the two flags a first-time user would try. `-v`/`--version` has to print the exact version [`pyproject.toml`](../pyproject.toml) declares, catching packaging metadata that drifted from the source of truth. `-V`/`--verbose` starts the real web dashboard and — unlike almost every other CLI's `-v` — never exits on its own, since `-v` is version and `-V` is verbose here, a deliberate, documented inversion of the usual Unix convention (see [`cli/parser.py`](../lu77U_MobileSec/cli/parser.py)); the script starts it with the real, undocumented `--port`/`--no-browser` flags meant for exactly this kind of embedding, watches for a clean startup with no traceback, then stops it.
 
 Enable the hook once per clone:
 
@@ -271,7 +281,7 @@ Enable the hook once per clone:
 ./scripts/install_hooks.sh    # sets core.hooksPath to .githooks
 ```
 
-The hook lives at [`.githooks/pre-push`](../.githooks/pre-push) and is versioned rather than kept in `.git/hooks`, so one config setting points every clone at it. `git push --no-verify` bypasses it, which is exactly why [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs the identical pair — a bypassed push fails there instead.
+The hook lives at [`.githooks/pre-push`](../.githooks/pre-push) and is versioned rather than kept in `.git/hooks`, so one config setting points every clone at it. `git push --no-verify` bypasses it, which is exactly why [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs the identical four scripts — a bypassed push fails there instead.
 
 Two rules of engagement when a check fails:
 
