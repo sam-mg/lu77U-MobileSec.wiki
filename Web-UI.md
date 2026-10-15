@@ -35,10 +35,10 @@ lu77U_MobileSec/frontend/
     │   ├── VulnList.tsx    findings, chains, gate results, refuted section
     │   └── ui.tsx          Card, SectionTitle, EmptyState, Spinner, Segmented
     └── pages/
-        ├── Dashboard.tsx   totals, severity chart, recent scans
+        ├── Dashboard.tsx   totals, severity chart, recent scans (compact table)
         ├── Scans.tsx       full scan list
         ├── ScanDetail.tsx  live progress, log panel, findings, report downloads
-        └── Settings.tsx    providers, key pool, models, paths, budget, prompts, skills
+        └── Settings.tsx    providers, key pool, models, tool paths, budget, toggles
 ```
 
 The whole `src/` tree was migrated from JavaScript to TypeScript; `jsconfig.json` was replaced by `tsconfig.json` and `npm run typecheck` runs `tsc --noEmit`.
@@ -70,7 +70,9 @@ Pause, Stop and Resume act immediately with no confirmation prompt, since all th
 | Stop | `POST /scans/{id}/stop` | Terminal; a partial result is still stored |
 | Delete | `DELETE /scans/{id}` | Cancels if running, then removes the folder |
 
-A paused scan renders `PausedView`, which distinguishes the two reasons: `user` ("Paused at a checkpoint; the AI work already done is kept") and `interrupted` ("The server stopped while this scan was running. Its progress was checkpointed").
+A completed scan whose analysis did not run shows a **The analysis did not run** card with the reason from `analysis.error`, saying that no findings are listed because the code was not analysed; a scan read in reduced form shows a **Reduced coverage** card with `analysis.limitation`. Before, a failed analysis showed only a 0.0 score and "0 findings", and the reason was in the result alone.
+
+A paused scan renders `PausedView`, which distinguishes four reasons: `user` ("Scan paused"), `interrupted` ("Scan interrupted": the server stopped while it was running and its progress was checkpointed; after two failed automatic resumes it says it has given up), `provider_quota` ("Paused - AI provider quota exhausted") and `provider_unreachable` ("Paused - AI provider unreachable": no network, or the host is down). The two outage reasons show the time `resume_after` says it will be retried and how many automatic retries have run.
 
 ## Log panel
 
@@ -86,16 +88,21 @@ A paused scan renders `PausedView`, which distinguishes the two reasons: `user` 
 
 `VulnList` mirrors the HTML report:
 
-- Findings grouped by severity, worst first.
-- A **Chain** badge and a `ChainBlock` (components + ordered attacker flow) on chain findings.
+- Findings grouped by severity, worst first. A long title wraps rather than being cut off, and the expanded card shows the cited file with its line.
+- A **Chain** badge and a `ChainBlock` (components + ordered attacker flow) on chain findings. The chain's description is shown without its trailing "Attack path" list, which the block already numbers.
+- A `DeviceBlock` with the finding's own device verdict: "Verified on a device" or "Refuted on a device" with its evidence, or "Not verified on a device" with the reason, quietly, since that reason is about the test setup rather than the app.
 - A `GateBlock` on any finding carrying a `gate_result`: verdict, reasons, warnings, original severity, and a "Part of exploit chain …" back-reference from `chained_into`. A clean `PASS` with nothing to say renders nothing.
 - A separate **Refuted** section for `vulnerability_analysis.refuted`, holding the findings the mechanical gates rejected before any model call.
+
+## Dashboard
+
+The **Vulnerabilities** total and the severity donut count the same thing, Critical through Low: Informational notes are findings but not vulnerabilities, and the total once said 74 beside a donut that said 47. The recent-scans table is the compact form of the scan list, without the age and per-row actions, which the narrower card had pushed out of view; app names break after their slashes, so a repository path wraps between its parts.
 
 ## Settings page
 
 ### Provider picker
 
-The ten backend provider keys ([AI providers](AI-Providers.md#defaults)) are seven real vendors in the UI: `/api/settings`'s `vendors` field (`ai/registry.py`'s `PROVIDER_VENDORS`, mirrored as `ProviderVendor` in `api.ts`) groups each provider key under its vendor, with `api`/`cli` naming which backend(s) reach it. Claude, OpenAI and Google each have both (`codex_cli` is OpenAI's own CLI backend and `antigravity_cli` is Google's, not separate vendors), so the picker renders one chip per vendor instead of one per provider key, which used to produce two chips both truncated to "Claude" (`display_name.split(" ")[0]` collided `claude` and `claude_cli`).
+The ten backend provider keys ([AI providers](https://github.com/sam-mg/lu77U-MobileSec/wiki/AI-Providers#defaults)) are seven real vendors in the UI: `/api/settings`'s `vendors` field (`ai/registry.py`'s `PROVIDER_VENDORS`, mirrored as `ProviderVendor` in `api.ts`) groups each provider key under its vendor, with `api`/`cli` naming which backend(s) reach it. Claude, OpenAI and Google each have both (`codex_cli` is OpenAI's own CLI backend and `antigravity_cli` is Google's, not separate vendors), so the picker renders one chip per vendor instead of one per provider key, which used to produce two chips both truncated to "Claude" (`display_name.split(" ")[0]` collided `claude` and `claude_cli`).
 
 A vendor with two backends shows an **Access** segmented control (`Segmented` from `ui.tsx`, the same component as Ollama's cloud/local Mode switch) below the chips: **API key** or **CLI**. Selecting a backend remounts `ProviderEditor` (`key={resolved}`), which resets its own local state and re-fetches models/CLI status for whichever backend is now selected. Flipping Access also moves `active_provider`, but only when the vendor being edited already owns it; for any other vendor, flipping just changes what the editor shows, and the existing "Make active" button commits it.
 
@@ -103,12 +110,16 @@ Each chip carries a status dot, shape carrying one axis and colour the other so 
 
 ### Everything else
 
-- **Key pool** per provider: masked previews, add, delete by index, and a reveal toggle backed by `POST /settings/credentials/{provider}/reveal`. Not shown for a CLI backend; see [Configuration](Configuration.md#credentials).
+- **General**: the active provider (a select grouped into API-key and subscription-CLI providers), the JADX path with its detection state, and the **Generate PDF reports** and **Auto-resume interrupted scans** toggles.
+- **Test connection** per provider, through `POST /api/settings/test`.
+- **Key pool** per provider: masked previews, each with its label when it has one, add with an optional label, a tag button to add, edit or clear a stored key's label in place (Enter saves, Escape cancels), delete by index, and a reveal toggle backed by `POST /settings/credentials/{provider}/reveal`. Not shown for a CLI backend; see [Configuration](https://github.com/sam-mg/lu77U-MobileSec/wiki/Configuration#credentials).
 - **`max_concurrent_requests`** per provider, bounded by `max_concurrent_requests_range` from the snapshot.
 - **CLI status block**, for a CLI backend: `cli_found` / `signed_in` from `GET /api/settings/cli-status/{provider}`, and a `binary_path` override field.
-- **Agent budget**: `max_steps_per_region` and `max_minutes`, bounded by `agent_budget_limits`.
-- **Auto-resume** toggle.
-- Prompt overrides and skill uploads.
+- **Optional decompilers**: path fields for Blutter, hermes-decomp, react-native-decompiler and Ghidra, each with its detection state from `/api/status`. None blocks scanning; see [Configuration](https://github.com/sam-mg/lu77U-MobileSec/wiki/Configuration#framework-decompiler-tools).
+- **Model field**: free text with suggestions from `GET /api/settings/models/{provider}`, so an empty or stale list never blocks typing a model name. For Ollama cloud the suggestions are the live catalogue.
+- **Agent budget**: `max_steps_per_region` and `max_minutes`, bounded by `agent_budget_limits`. The file review's `max_review_parts` is not on this page; it is kept when the page saves the other two.
+
+Prompt overrides and skill uploads have no controls on this page; they are reached through the API (`/api/settings/prompts`, `/api/settings/skills`, see [HTTP API](https://github.com/sam-mg/lu77U-MobileSec/wiki/HTTP-API)). Dynamic verification and agent memory are likewise settings without a toggle here; they are changed in `settings.json` or through `PUT /api/settings`.
 
 ## API client
 

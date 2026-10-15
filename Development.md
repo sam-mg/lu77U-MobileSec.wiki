@@ -7,6 +7,7 @@ git clone https://github.com/sam-mg/lu77U-MobileSec.git
 cd lu77U-MobileSec
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[claude]"
+./scripts/install_hooks.sh          # commit-msg and pre-push hooks, once per clone
 python -m lu77U_MobileSec -V        # or: lu77U-MobileSec -V
 ```
 
@@ -26,7 +27,7 @@ cli  →  web  →  services  →  engine (detection, analyzers, dynamic_analysi
 
 `AnalysisService` is the only place the full pipeline is sequenced. Engine modules take a `verbose` flag and optional `progress` and `is_cancelled` callbacks, and never import anything from `web/`. Keeping that direction is what allowed the terminal UI to be replaced by a web UI without touching the engine.
 
-Three conventions worth preserving:
+Five conventions worth preserving:
 
 - `verbose_print(msg, verbose)` everywhere, rather than a logger. A sink registered at app startup routes those lines to the right scan's WebSocket using a `contextvar`, so call sites need no plumbing. Any code running on its own thread must start from `contextvars.copy_context()` or its log lines vanish.
 - `ScanCancelled` is re-raised through every intermediate `except Exception`. Best-effort error handling must not swallow cancellation.
@@ -66,7 +67,7 @@ This is the bigger version of the above: giving a detected-but-currently-unsuppo
 
 `tests/test_registry.py::TestEveryProfileIsFullyWired` enforces steps 1 and 6 together: every analyzer's profile key must resolve to a real agent prompt over 500 characters and a core skill whose file exists. It exists because a half-wired framework silently falls back to the Java/Kotlin prompt and looks like it works.
 
-Nothing in `AnalysisService`, the agent loop, the region fan-out, validation, or code-context enrichment needs to change. That is the point of the shared `BaseAnalyzer`/`SourceProfile` machinery. See [Static analysis](Static-Analysis.md) for how the existing frameworks' versions of steps 2-6 work, as worked examples; Xamarin is the most recent and the closest to a template.
+Nothing in `AnalysisService`, the agent loop, the region fan-out, validation, or code-context enrichment needs to change. That is the point of the shared `BaseAnalyzer`/`SourceProfile` machinery. See [Static analysis](https://github.com/sam-mg/lu77U-MobileSec/wiki/Static-Analysis) for how the existing frameworks' versions of steps 2-6 work, as worked examples; Xamarin is the most recent and the closest to a template.
 
 ### Adding an agent tool
 
@@ -89,7 +90,7 @@ Per-region agent state is separate (`agent-<region>.json`), one file per worker,
 
 ### Adding a skill
 
-Drop a markdown file into `lu77U_MobileSec/skills/` to bundle it, or upload it through Settings to install it into `<config dir>/skills/` for the current user. Either way it is keyed by filename stem, and a user file shadows a bundled one of the same name. Four ways to have it loaded:
+Drop a markdown file into `lu77U_MobileSec/skills/` to bundle it, or upload it with `POST /api/settings/skills` to install it into `<config dir>/skills/` for the current user. Either way it is keyed by filename stem, and a user file shadows a bundled one of the same name. Four ways to have it loaded:
 
 | Route | Where |
 |---|---|
@@ -106,14 +107,14 @@ Skills are prompt text, so keep them short and specific. Everything loaded is re
 
 ## Frontend
 
-See [Web UI](Web-UI.md) for structure and the known build gap. The build output goes to `lu77U_MobileSec/web/static`, which is what `MANIFEST.in` ships; the frontend source is pruned from the distribution.
+See [Web UI](https://github.com/sam-mg/lu77U-MobileSec/wiki/Web-UI) for structure and the known build gap. The build output goes to `lu77U_MobileSec/web/static`, which is what `MANIFEST.in` ships; the frontend source is pruned from the distribution.
 
 ## Testing
 
 ```bash
 pip install -e ".[dev]"
 python -m pytest            # the suite on its own
-./scripts/preflight.sh      # the suite plus the commenting standard plus CodeQL plus a clean-install check, i.e. what the push gate runs
+./scripts/preflight.sh      # commit messages, the commenting standard, the suite, CodeQL and a clean-install check, i.e. what the push gate runs
 ```
 
 `tests/` covers the parts where a silent regression would be expensive and the behaviour is checkable without a device or a model. A feature or fix is not finished until something would fail if it regressed, and a new rule or check needs tests for the rule itself.
@@ -123,14 +124,16 @@ python -m pytest            # the suite on its own
 | File | Covers |
 |---|---|
 | `test_comment_style.py` | Each rule of the commenting standard pinned against a crafted file, so a rule that stops firing is caught rather than silently passing everything; plus the shipped package and the checker itself passing, vendored trees being skipped, and the exit codes and JSON output the hook and CI read |
+| `test_commit_message.py` | The commit message format: a subject alone or a subject and single-line `- ` items pass; a wrapped item, a paragraph, a blank line between items, a wrapped subject, a nested item, trailing whitespace, an empty item and an empty message each reported with its line; git's comment lines and the scissors ignored in a message file; a range naming only the broken commit; merge commits and commits GitHub made skipped; the pre-push lines for new, deleted and unknown refs; CONTRIBUTING.md's example passing; and the commit-msg hook, pre-push, preflight and CI each still running the check |
 
 **Engine core**
 
 | File | Covers |
 |---|---|
-| `test_cvss.py` | Base scores against FIRST's published vectors, severity bands, prefix and metric-order tolerance, an unparseable vector meaning "no score" rather than zero |
-| `test_utils.py` | Verbose-log redaction, URL and truncation helpers |
+| `test_cvss.py` | Base scores against FIRST's published vectors, severity bands, prefix and metric-order tolerance, an unparseable vector meaning "no score" rather than zero, a partial vector completed only when it states an attack vector and an impact, and the parser scoring the completed vector |
+| `test_utils.py` | Verbose-log redaction, URL and truncation helpers, and `find_tool` finding a tool beside the interpreter when its venv is not on `PATH` |
 | `test_metadata.py` | Name, version, description, author and homepage matching `pyproject.toml` everywhere (including the rendered report HTML and `/api/version`), and that `skills/` and `rules/` are declared as package data |
+| `test_favicon.py` | The favicon on every page the tool serves or writes: inlined artwork matching the shipped file, both HTML entry points and both report builders referencing it, the built static directory containing what they link to |
 | `test_web_paths.py` | Static-file resolution against traversal and symlinks, scan-id validation, upload filename sanitising |
 | `test_scan_logs.py` | Per-scan log persistence: complete when verbose, and nothing written when not |
 
@@ -139,12 +142,13 @@ python -m pytest            # the suite on its own
 | File | Covers |
 |---|---|
 | `test_agent_parsing.py` | Thinking-token stripping (including the lone `</think>` case), balanced-object extraction, report coercion, salvage of malformed findings |
-| `test_agent_loop.py` | Turn budget, the opt-in `max_steps` cap forcing a final report, cancellation interrupting a never-reporting model, and the `add_finding` accumulator surviving an empty forced report |
-| `test_agent_budget.py` | The step and wall-clock ceilings, throttle credit back to the deadline, and the `stop_reason` a region reports when it stops |
+| `test_agent_loop.py` | Turn budget, the opt-in `max_steps` cap forcing a final report, cancellation interrupting a never-reporting model, the `add_finding` accumulator surviving an empty forced report, the coverage note appearing only once compaction has dropped turns, and a failed turn costing a step rather than the region (two tolerated, an unavailable provider never retried) |
+| `test_agent_budget.py` | The step, wall-clock and review-request ceilings, throttle credit back to the deadline, and the `stop_reason` a region reports when it stops |
 | `test_agent_tools.py` | The phase-1 sandbox, the paged reader and its continuation, search filtering, source inventory |
+| `test_ghidra.py` | The optional Ghidra integration: every install layout resolving to `analyzeHeadless`, the JNI function-table layout behind the annotations, nothing from the APK reaching the command line, results and failures cached, a timed-out run leaving no JVM behind, JNI entry points first in the paged view, native citation repair |
 | `test_profiles.py` | `AgentTools` under each `SourceProfile`: noise filtering, generated-file exclusion, orientation-file resolution; the Java/Kotlin default reproducing pre-refactor behaviour exactly |
 | `test_fanout.py` | Region partitioning and the four threading hazards: per-thread context copies, one progress event per region inside the band, a child `ScanCancelled` reaching the parent, collision-free provider log paths, a failing region not costing the others |
-| `test_sast_first.py` | SAST running before the agent and its output becoming the per-region worklist: lead construction, ranking, routing and rendering |
+| `test_sast_first.py` | SAST running before the agent on Java/Kotlin and its output becoming the per-region worklist: lead construction, ranking, routing and rendering |
 | `test_source_resolution.py` | `resolve_source_path` against a tree of same-basename twins: refusing rather than guessing, and using the claimed construct to disambiguate |
 | `test_agent_failure_paths.py` | Failure paths across the agent engine: a failing checkpoint or malformed resume state logging rather than losing the region, an androguard class with no access flags surviving the code graph, the shared vendor-prefix/sink-family tables staying identity-equal across modules with no import cycle, a `BaseException` in a fan-out worker still escaping, and SQL-provenance/vendor-tagging/manifest-read failures degrading to a log line |
 
@@ -156,41 +160,59 @@ python -m pytest            # the suite on its own
 | `test_code_graph_prefetch.py` | `analyze_apk_for_code_graph` as a separable half, so androguard can run on its own thread while JADX decompiles |
 | `test_code_graph_js_bridge.py` | `@JavascriptInterface` flagging in the Java/Kotlin graph, without androguard or a real APK |
 | `test_flutter_graph.py` | Per-asm-file nodes, sink/role detection, object-pool secret recovery, `None` on nothing recoverable |
+| `test_flutter_recovery.py` | Debug-build Dart source read exactly and safely from `kernel_blob.bin`, Blutter output parsing, app/package/SDK classification, the Dart-to-Java channel map, the framework kept out of the graph, the overview, the analyzer's choice between build modes, and a value cited from `pp.txt`/`objs.txt` traced to the app code that loads it (directly, through a const object, or through a pool list; a value the model cut short completed first) |
 | `test_rn_graph.py` | Both JS shapes: module directory (vendor filtering, refs, sinks) and single-file Hermes output (function splitting, safe fallback) |
+| `test_rn_recovery.py` | Splitting a plain Metro bundle, the whitespace-only formatter, the app/framework classification (including the case that once picked the app as the framework), hermes-decomp's extraction, native-module discovery and spec merging, the overview's leads and bound, the module-tree graph, the format-aware preflight, the long-line cap, and imported libraries (WebView, crypto-js) leaving the app region while a re-export the app imports stays |
 | `test_cordova_graph.py` | DOM-XSS/bridge/network sinks, runtime + vendor noise filtering, `<script src>`/`require` refs, secrets, entry-page role, `None` on noise only |
 | `test_xamarin.py` | XALZ LZ4 round-trips including an overlapping match, AssemblyStore parsing and its refusal of implausible headers, MAUI's blob-disguised-as-`.so`, UTF-16 string mining, the C# graph |
 | `test_external_runners.py` | The Blutter/hermes-decomp/react-native-decompiler wrappers: exact argv, artifact-based success, every failure mode returning `None` rather than raising |
+| `test_native_loading.py` | Tying a bundled native library to the app code that loads it: the arm64-v8a copy preferred, `System.loadLibrary` and `dart:ffi` literals, libraries and runtimes ignored, the overview section |
+| `test_file_review.py` | The file review after the agents: which files are reviewed and in what order (lead files, entry points, the rest; plugin Java and native-library paths handled), native libraries first with the native skill, numbering, the Blutter digest (literals, calls, const objects and lists, integer arrays and their shift or XOR decodings, XOR, closures, returns and handlers), packing and splitting, provenance tags and citation pinning, manifest citations counting as read, failures, the request budget, cancellation, and the base analyzer adding the pass's findings without losing the agent's |
+| `test_ollama_models.py` | The Ollama model chooser: the live cloud catalogue fetched without a credential, the capability filter, pulled models leading under their cloud names and retired ones dropped, an unreachable catalogue giving an empty list, the default being a name the cloud API accepts, and a fresh install with no settings file actually landing on that default |
 | `test_registry.py` | Framework name → analyzer dispatch, the shared `BaseAnalyzer` contract across all five, `preflight()` degrading cleanly, and that every profile is fully wired to a prompt and a core skill |
 
 **Scanners, validation and chains**
 
 | File | Covers |
 |---|---|
-| `test_sast_extractors.py` | Every deterministic scanner against real files: manifest tri-state export rules, the WebView taint and SQL regexes that once failed silently, secret classification and downgrades, SDK fingerprinting, one scanner raising costing only its own findings |
+| `test_sast_extractors.py` | Every deterministic scanner against real files: manifest tri-state export rules, the WebView taint and SQL regexes that once failed silently, secret classification and downgrades, SDK fingerprinting, bundled libraries and framework embeddings skipped by `tls` and `injection`, the tool's own overviews skipped by `secrets`, the crypto-misuse, platform-misuse and OAuth rules each firing on the risky shape and quiet when its guard is present (including the Flutter loader and deep-copy shapes real apps tripped), test-only builds and broad FileProvider paths, the launcher-only and browsable deep-link activities, plugin-code findings capped at Low, credentials written to preferences, SQLite, temp files and external storage, input compared against a hardcoded secret, a typed URL loaded into a WebView, the `FLAG_SECURE` note, the React Native and Dart script rules (whole-word sensitive names, storage, logging, SQL, keys, cleartext, dynamic code, WebView settings, hash checks, pinning and fail-open pinning), one scanner raising costing only its own findings; user-CA trust filed as `NETWORK-05`, a Bundle or a null value not counted as stored preferences, a private network address as a note, text-field input into a SQL write graded Low while a read stays High, and command execution and class loading graded by their input (constant commands skipped, a runtime command a lead until external input appears, class loading with a signature or digest check a lead); an empty key array the file fills (`nextBytes`, a stream read, a copy, an element write) not reported as a constant key; custom permissions graded by level (normal Medium, dangerous Low); a component guarded by a permission nobody declares reported as unguarded; SQL judged by its riskiest operand, constants-only statements skipped, a selection clause read when it opens with a column name, and a method parameter traced to its callers |
 | `test_patterns.py` | The shared secret/endpoint table: specific-before-generic ordering, per-pattern severity, the endpoint classifier |
-| `test_validation.py` | The gates, the weak-class table against the titles the extractors actually emit, that nothing is ever removed, that the judge can only weaken a finding, chain matching and confirmation, and the HTML/JSON rendering of both |
-| `test_chain_determinism.py` | Deterministic chain pairings, candidate ranking by severity, and rejection logging |
+| `test_validation.py` | The gates, the weak-class table against the titles the extractors actually emit, a JavaScript-bridge claim supported by each framework's bridge API (Java, React Native, Flutter), the review pass carrying the attacker-model, mitigation and specific-fact rules, that nothing is ever removed, that the judge can only weaken a finding and cannot collapse a standalone class with `CHAIN_REQUIRED`, the class ceilings matching the skill table, the cleartext request and development-host gates, provider key shapes, source-file names not counting as API claims, the local-authorization class hints, the hardcoded-check/secret merge and storage-API subjects in dedupe, chain matching and confirmation, and the HTML/JSON rendering of both; user-CA trust held as a chain step and a model's NETWORK-01 for it re-filed, the SQL cap leaving storage findings alone, a written data file's name not counting as an API claim, and the location pass across the rule engine, the agents and the file review (one secret seen as a key, a secret and its seeded row on a shared literal, one preferences save cited at two writes, a component and its intent action, an Intent-extra gate filed two ways on one line, while two different secrets and two different classes stay apart); a cached verdict reused only for the same APK; a title cut at an ellipsis read without its cut word; a scanner finding surviving its `fact_key` group; a merged finding keeping its strongest device verdict; the protected-broadcast, clipboard-literal and explicit-PendingIntent gates; and the review rules on receivers, signature guards, mutable PendingIntents and `File(dir, name)` |
+| `test_evidence_hop.py` | The claim vocabulary one step from a citation: the enclosing method, called helpers resolved by package or nested class, a declared field's uses, a cited resource value's readers; statements not taken for definitions; the claim gate accepting what the reached code supports and still refuting what it does not |
+| `test_chain_determinism.py` | Deterministic chain pairings, candidate ranking by severity, and rejection logging; user-CA trust never pairing with missing pinning as a TLS bypass |
 | `test_chain_annotation.py` | Cross-referencing findings with no model: chain-table pairings kept as `related_findings`, same-file grouping, and never as a severity claim |
-| `test_skills.py` | Every bundled skill resolving, being reachable by at least one route, carrying no third-party attribution, external repository link or iOS material, no `NOTICE` file being needed, and the chain table using no code the catalogue does not define |
+| `test_skills.py` | Every bundled skill resolving, being reachable by at least one route, the signals that load the OAuth, deep-link, deep-link endpoint, business-logic, storage/crypto and IPC skills, the deep-link surface preloading the endpoint method, carrying no third-party attribution, external repository link or iOS material, no `NOTICE` file being needed, and the chain table using no code the catalogue does not define |
 
 **Providers and reporting**
 
 | File | Covers |
 |---|---|
 | `test_provider_resilience.py` | What a scan does when the provider stops answering: error classification, the circuit opening once, and no repeated rediscovery of a dead quota |
-| `test_provider_limits.py` | `num_predict` bounding runaway generation, thinking-token accounting, and the concurrency gate |
-| `test_credentials_pool.py` | Multiple keys per provider: storage, rotation on a fatal error, index removal, reveal, none of it touching the real keychain |
-| `test_report_integrity.py` | Report fields that were silently wrong: pass-through and arithmetic checks over the exporter and serializer |
+| `test_provider_limits.py` | `num_predict` bounding runaway generation, a truncated reply retried with the cap doubled up to the ceiling, thinking-token accounting, and the concurrency gate, and the thinking allowance added to a caller's cap |
+| `test_cli_provider.py` | The subscription-CLI providers: the prompt on standard input, array schemas wrapped and unwrapped, error classification and the circuit, one call in flight |
+| `test_custom_provider_schema.py` | Structured output on the OpenAI-compatible provider and its one-time downgrade for endpoints that lack it |
+| `test_quota_resume.py` | Pausing on a provider outage and continuing afterwards: the continuable flag, continuing with more turns and the earlier findings kept, a finished region replayed for free, the shared definition of an exhausted quota; a region resumed with steps spent keeping its place when the host is down, which failures mean an unreachable host, an unreachable provider counted as an outage with quota taking precedence, and the provider's marker clearing on the next success |
+| `test_credentials_pool.py` | Multiple keys per provider: storage, rotation on a fatal error, index removal, reveal, and key labels (stored with their key, an unlabelled pool kept in the old format, older entries read with no label, a stored key labelled by re-adding it or by position, labels surviving a removal, normalising and refusing unsafe labels, and the label endpoints), none of it touching the real keychain |
+| `test_report_integrity.py` | Report fields that were silently wrong: pass-through and arithmetic checks over the exporter and serializer, the limitation reaching the dashboard's view, and the downloaded report's notices (coverage read from the analyzer details, reduced coverage, a failed analysis named instead of "nothing found", an unconfigured decompiler named instead of "under development") |
+| `test_job_ownership.py` | A queued scan recording its owner before it runs, another live server's queued scan left alone at startup, an abandoned queued scan made resumable, an abandoned running scan with no checkpoint still failed, a scan whose status changed while it waited not run, and an earlier error cleared when a scan starts, and a scan whose provider was unreachable paused for a short retry and picked up by auto-resume |
+| `test_demo_data.py` | The static demo's settings snapshot carrying every field the live endpoint returns, configured tools having paths, and the model the published scans ran on; the published Ghera scans being the scored ones, named by their repository path, each vulnerable app beside its fixed one, published uncurated, and listed after the showcase apps |
+| `test_ghera_benchmark.py` | `scripts/ghera_benchmark.py`: the answer key covering the 60 lean benchmarks with real classes and working patterns, a candidate needing both its class and its wording, a review overriding the match only with a reason, and a resumed run adopting scans in flight |
+| `test_demo_accuracy.py` | The wording, citations and reasons a reader sees on a finding, each case a published one: device evidence split per finding, report-style titles and their fallback (no dangling pronoun, no scanner title long enough to be cut), cap notes only where a cap lowered something, inventory notes not told their claim cannot be checked, an annotation the finding is about being a valid citation, a comparison against a literal re-filed from `CRYPTO-02` to `AUTH-04`, the backup chain over plaintext credentials, and manifest findings placed on their lines (the backup note on the application element, the minSdkVersion note on minSdkVersion) and worded for the declared target; titles lowered from Title Case, scanner findings carrying their class's labels, exported components under M8, the app's own framework left out of the SDK inventory, repeated scanner titles naming what differs, a full private address, a bare offset named as a hook point; device verdicts only for evidence that names a device action, and an early stop quoting the tool's error |
+| `test_review_pass.py` | The review, title and chain passes once their answers are read: fenced and id-keyed answers parsed, model text kept whole up to the field bound, the review floor (a downgrade it stops leaves the verdict and says why; a downgrade never reaches Informational), "could not be confirmed" not added to Informational notes, batch ids and renamed titles in reasons, the Blutter disassembly note, a chain never weak-classed, chains folded per entry with their references repointed, the AUTH-03/AUTH-04 pair merging from one pass, and numbered-list device evidence split by the findings each item names |
+| `test_dart_snapshot.py` | The fallback for a Flutter build Blutter cannot disassemble: libapp.so strings extracted and filtered (framework names, curve constants and package URIs out; endpoints, SQL, channels, digests and sensitive words in), the slice chosen, the analyzer continuing for an x86_64-only APK and a Blutter failure with a stated limitation while a missing Blutter or a missing libapp.so still fail, and the graph and overview built over the strings |
 | `test_metadata_parity.py` | Agent and SAST findings carrying the same metadata (a CWE on both, a CVSS vector on both), so no consumer filter silently loses half the scan |
 | `test_parsing_and_detection_fixes.py` | Parser and detector defects that lost or mislabelled information with no exception and no log line |
-| `test_analysis_service.py` | Phase 2 orchestration: runtime findings merging, the session running without static findings, progress remapping, failures degrading rather than raising |
-| `test_verify_tools.py` | The phase-2 adb allowlist: prefix stripping, package scoping, traversal and unknown-verb refusals |
+| `test_analysis_service.py` | Phase 2 orchestration: runtime findings merging, the session running without static findings, progress remapping, failures degrading rather than raising, the package name passed to every install; and a failed analysis logged with its reason while a limitation reaches the stored analyzer results |
+| `test_adb_manager.py` | Installing the APK under test: an identical installed build (same version and SHA-256) reused, anything else installed (missing, other version, rebuilt APK, split install, unprovable hash, unusable path), the package-verifier retry, verification disabled only for that retry and the prior settings always restored; an APK built for none of the device's ABIs refused with that reason before any install |
+| `test_verify_tools.py` | The phase-2 adb allowlist: prefix stripping, package scoping, traversal and unknown-verb refusals; `&&` chains run in order with each part checked, pipes and redirection refused; `content` reaching only the app's own providers; on a root adb shell, `am` and `content` sent as uid 2000; a UI dump listing only the app's own elements with their tap points; a Frida action's `trigger` held to the same allowlist and run between the script's load and unload |
+| `test_verifier_triage.py` | The device triage answer read under the schema's key, under another name when it is the only list, and every finding verified when neither; a finding limited to an older Android set aside on a newer device; the agent shown the device's version and the most severe findings first; configuration findings never taking device steps; a refutation recorded with its evidence, graded Informational and shown in the report; the proof review setting aside a rejected proof with its reason, keeping every verdict when its answer cannot be read, and reading an echoed label in any form (`P0`, `[P0]`, `0`) |
+| `test_dynamic_session.py` | A working HTTPS interception check recorded as an environment result, not as a finding about the app; the UI explorer stopping its uiautomator2 server when it is done, so a later UI dump is not blocked |
 | `test_provider_config_paths.py` | Provider and config edge cases: Ollama with no retries configured returning an error instead of hanging, a keychain delete failure warning while a `PasswordDeleteError` stays silent, the one-time fallback warning printing once, a configured output directory being used and an empty one falling back to the default, and a custom endpoint's model listing falling back to the configured model on failure |
 | `test_web_dynamic_failure_paths.py` | Web server and dynamic-analysis failure paths: killing an orphaned mitmdump process, the firewall helper script's permissions, a failed startup reconciliation or checkpoint write logging rather than being lost, one failing dashboard log subscriber not costing the others, a failed frida-server stop surfacing in both the log and the result, and `KeyboardInterrupt`/`SystemExit` in the analysis thread re-raising instead of being recorded as an ordinary error |
 | `test_detector_and_report_fixes.py` | The comprehensive PDF generator failing to import raising a clear error instead of crashing in its own fallback, a multi-DEX app's class list no longer duplicated once per DEX file, Kony and Unity directory detection actually finding a project, and every public name `validation.taxonomy` exports staying importable |
 | `test_cordova_dvhma.py`, `test_flutter_dvfa.py` | End-to-end against **real** vulnerable-app APKs (below). Both skip when the APK isn't present |
 
-Device work, provider calls, keychain access, and JADX/Blutter/hermes-decomp/react-native-decompiler/ilspycmd are all stubbed; nothing in the suite touches the network, a device, an external tool binary, a live quota, the OS keychain, or the user's settings file. Anything involving a real device, model, or external tool still needs a manual scan:
+Device work, provider calls, keychain access, and JADX/Blutter/hermes-decomp/react-native-decompiler/ilspycmd/Ghidra are all stubbed; nothing in the suite touches the network, a device, an external tool binary, a live quota, the OS keychain, or the user's settings file. Anything involving a real device, model, or external tool still needs a manual scan:
 
 ```bash
 lu77U-MobileSec -V        # scan etc/APKs/DIVA.apk and read the verbose log
@@ -203,6 +225,23 @@ lu77U-MobileSec -V        # scan etc/APKs/DIVA.apk and read the verbose log
 - **Cordova, DVHMA** ([logicalhacking/DVHMA](https://github.com/logicalhacking/DVHMA)): ships prebuilt Cordova APKs under `releases/`; used directly, no build.
 - **Flutter, DVFA** ([Schmiemandev/dvfa](https://github.com/Schmiemandev/dvfa)): a release APK is downloaded from the repo's GitHub Releases to `flutter-dvfa-schmieman/build/app/outputs/flutter-apk/app-release.apk`. Building from source instead needs the Flutter SDK, **JDK 21** (Gradle does not run on JDK 26), and a valid Android NDK, then `flutter build apk --release`. The AOT `libapp.so` Blutter needs exists only in a release/profile build, never a debug one.
 
+### Combined lab apps
+
+Two lab apps written for this project live beside the third-party fixtures under `etc/vulnerable-apps/` (gitignored), each one release APK with an `ANSWER_KEY.md` the scanner never sees:
+
+- `lu77u-flutter-lab/` - **PocketVault**, Flutter 3.38.7 (Dart 3.10.7), arm64-v8a. 18 issues combining DVFA, the brnpl Flutter reverse-engineering labs and dvfa-sebsnyk, plus a `dart:ffi` C library with a stack overflow and a hardcoded key.
+- `lu77u-rn-lab/` - **StreamBox**, React Native 0.81.6 (Hermes 96), arm64-v8a. 15 issues combining all five DVRN issues with React Native versions of the labs, plus a JNI C library reachable from the WebView bridge.
+
+Rescan them after a pipeline change and score the result against the answer key. Their values must never be copied into a skill or prompt. They are benchmarks only and are not in the [UI demo](https://github.com/sam-mg/lu77U-MobileSec/wiki/UI-Demo), which shows only apps a reader can download. Building them needs a JDK 17-21 for Gradle (Android Studio's bundled JDK 25 is too new for Gradle 8.14) and, for the Flutter one, a Flutter SDK whose Dart version Blutter has been built for.
+
+Every model call in a scan is nondeterministic, so two scans of one of these apps with the same model will not match word for word; score the findings against the answer key rather than diffing reports. See [Troubleshooting](https://github.com/sam-mg/lu77U-MobileSec/wiki/Troubleshooting#two-scans-of-the-same-apk-give-different-reports).
+
+`flutter-re-labs-brnpl-all/` builds all nine levels of brnpl's Flutter Reverse Engineering Labs into one release APK (`releases/all-release.apk`), so one scan covers the whole lab; this one is in the demo. Each level's upstream `main.dart` is copied unchanged as `lib/chall<N>.dart` and imported under a prefix, a launcher opens each level's `HomePage` (chall7's entry runs its integrity check first, as its own `main()` did), and the upstream chall7 MainActivity carries chall5's RootBeer root-check channel too. Its README lists the differences from the separate upstream APKs; one is that `root_jailbreak_sniffer` pins NDK 29, so the root Gradle file builds it with the installed NDK 28.2 instead.
+
+### Ghera benchmark
+
+`scripts/ghera_benchmark.py` scans Ghera's 60 lean benchmarks through a running dashboard and scores the scans against `scripts/ghera_answer_key.json`; [Benchmarks](https://github.com/sam-mg/lu77U-MobileSec/wiki/Benchmarks) has the latest results, how they are scored and the commands to rerun them. After a change that could move detection, rerun it and publish only the new results: `score` rewrites `scripts/ghera_results.json`, and `build_demo_data.py` replaces the demo's Ghera scans with the ones that file names. Like the lab apps' answer keys, the Ghera key is for scoring only and must never be copied into a skill, a prompt or a scanner rule. A miss is fixed by a rule that holds for any app, checked against the benchmark's fixed app, which must stay clean.
+
 ## Release
 
 `.github/workflows/python-publish.yml` runs on a published GitHub release: it builds an sdist and wheel with `python -m build`, checks them with `twine check`, and publishes to PyPI through trusted publishing (`id-token: write`, environment `pypi`). No manual upload step.
@@ -210,12 +249,12 @@ lu77U-MobileSec -V        # scan etc/APKs/DIVA.apk and read the verbose log
 Before tagging:
 
 1. Bump `version` in `pyproject.toml`. That is the only place to edit; see [Project identity](#project-identity).
-2. Run `python -m pytest`.
+2. Run `./scripts/preflight.sh`: the same five checks the push gate and CI run.
 3. Rebuild the frontend with `./scripts/build_frontend.sh` if the UI changed, and commit `web/static/`, since that is what ships. The script also syncs `package.json`'s version from `pyproject.toml`.
 
 ## Project identity
 
-Name, version, description, author and homepage live in `pyproject.toml` and nowhere else. [`_metadata.py`](../lu77U_MobileSec/_metadata.py) resolves them once at import:
+Name, version, description, author and homepage live in `pyproject.toml` and nowhere else. [`_metadata.py`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/lu77U_MobileSec/_metadata.py) resolves them once at import:
 
 - From the checkout's `pyproject.toml` when one sits directly above the package. An editable install's recorded metadata goes stale the moment the version is bumped, so the file on disk wins.
 - Otherwise from the installed distribution's metadata, which is the only source available inside a wheel. The distribution is located through `packages_distributions()` rather than by naming it, so even the lookup carries no literal.
@@ -229,10 +268,19 @@ Everything downstream imports from there:
 | `config/paths.py` | Name, for the config, cache and default output directories |
 | `config/credentials.py` | Name, as the keyring service |
 | `web/store.py` | Name, as the scan-folder prefix |
-| `web/app.py`, `web/server.py`, `web/routes/system.py`, `cli/parser.py` | Name and version |
+| `web/app.py`, `web/server.py`, `web/routes/system.py` | Name and version |
+| `cli/parser.py` | Name, version, and the description as the first line of `-h` |
 | `dynamic_analysis/frida_manager.py`, `mitmproxy_manager.py` | Name, for the cache directory, User-Agent and firewall prompt |
 | `report_generator/*`, `utils/output_manager.py` | Name, version and homepage in report titles, footers, page furniture and filenames |
 | `frontend/vite.config.js` | Reads `pyproject.toml` at build time and injects `__APP_NAME__`, `__APP_VERSION__`, `__APP_HOMEPAGE__`, plus `%APP_NAME%` in `index.html` |
+
+The rest of `[project]` describes the package to an index and an installer:
+
+- **Description**: one sentence on what the tool is, shown by `-h` and in the JSON export; no trailing period, since `-h` adds one.
+- **Classifiers**: `Development Status :: 4 - Beta` while the version is 0.x and the result format and grading still change between releases; `Environment :: Web Environment` and `Framework :: FastAPI`, since the tool is a local web dashboard started from a command rather than a console program; Python 3.12 to 3.14; macOS, Linux and Windows.
+- **URLs**: `Homepage` (the one the code and the reports use), `Documentation` (this wiki), `Repository`, `Issues`, `Demo` (the [UI demo](https://github.com/sam-mg/lu77U-MobileSec/wiki/UI-Demo)) and `Funding`.
+- **License**: an SPDX expression with `license-files`, which needs setuptools 77 or later, hence `requires = ["setuptools>=77"]`.
+- **Data files**: `[tool.setuptools.package-data]` and `MANIFEST.in` both list the skills, the semgrep rules, the Ghidra export script and the built dashboard, so a wheel and an install from the source archive ship the same files.
 
 Renaming the project or changing its URL is therefore a one-line edit. Note that the name is also the keyring service and the config-directory name, so a rename orphans previously stored keys and settings.
 
@@ -240,7 +288,7 @@ Renaming the project or changing its URL is therefore a one-line edit. Note that
 
 ## Repository conventions
 
-Every `.py` file in `lu77U_MobileSec/`, `tests/` and `scripts/` follows one commenting standard, and it is enforced mechanically rather than in review. [`CONTRIBUTING.md`](../CONTRIBUTING.md) is the contributor-facing statement of it and [`CLAUDE.md`](../CLAUDE.md) is the same rules written for AI assistants; both are authoritative, this section is the summary.
+Every `.py` file in `lu77U_MobileSec/`, `tests/` and `scripts/` follows one commenting standard, and it is enforced mechanically rather than in review. [`CONTRIBUTING.md`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/CONTRIBUTING.md) is the contributor-facing statement of it and [`CLAUDE.md`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/CLAUDE.md) is the same rules written for AI assistants; both are authoritative, this section is the summary.
 
 - Line 1 is exactly `#!/usr/bin/env python3`, and the module docstring is the next statement on line 2.
 - **Zero `#` comments past line 1** — not `# noqa`, not `# pragma: no cover`, not a banner. Everything goes in a triple-double-quoted docstring; the single-quoted form is rejected.
@@ -255,33 +303,36 @@ Comments still explain *why*, not *what*. Several non-obvious decisions (daemon 
 
 A docstring describing parameters a function does not have is worse than no docstring, and the checker rejects it.
 
+Commit messages are a one-line subject and, when more is needed, a blank line and a flat list with one `- ` item per line. An item is a single line however long it runs: never hard-wrapped, and never a paragraph or any other block. [`scripts/check_commit_message.py`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/scripts/check_commit_message.py) enforces it: the `commit-msg` hook refuses a bad message at commit time, and the push gate and CI check every commit a push sends. Merge commits are skipped, since git writes their message, and so are commits GitHub itself made (web edits, merges on github.com), which exist on the remote before anything could refuse them. This wiki has no hooks of its own, so its commits are checked by hand before a push: `python ../scripts/check_commit_message.py --range origin/master..HEAD` from `wiki/`.
+
 Contributions: fork, branch, run `./scripts/preflight.sh`, open a pull request. Issues and security reports both go to the GitHub issue tracker.
 
 ## The push gate
 
-Four checks run before a push is allowed, and all four must pass:
+Five checks run before a push is allowed, and all five must pass:
 
 ```bash
-python scripts/check_comment_style.py    # the commenting standard, over 220 files
+python scripts/check_commit_message.py --unpushed   # the commit message format, for every commit not yet pushed
+python scripts/check_comment_style.py    # the commenting standard, over 250 files
 python -m pytest                         # the whole suite
 ./scripts/codeql_scan.sh                 # CodeQL, every finding-producing suite, zero tolerance
 ./scripts/verify_install.sh              # a fresh venv, pip install -e ., -v and -V both actually work
-./scripts/preflight.sh                   # runs all four
+./scripts/preflight.sh                   # runs all five
 ```
 
-[`scripts/check_comment_style.py`](../scripts/check_comment_style.py) is stdlib-only and self-hosting — it satisfies the standard it enforces, which a test asserts. It reports one violation per rule with a file, a symbol and a rule name; `--json` gives a machine-readable form for editor integration.
+[`scripts/check_comment_style.py`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/scripts/check_comment_style.py) is stdlib-only and self-hosting — it satisfies the standard it enforces, which a test asserts. It reports one violation per rule with a file, a symbol and a rule name; `--json` gives a machine-readable form for editor integration.
 
-[`scripts/codeql_scan.sh`](../scripts/codeql_scan.sh) builds a fresh CodeQL database for Python, JavaScript and the GitHub Actions workflows from a clean copy of the tracked (and untracked-but-not-gitignored) tree, then runs `security-and-quality`, `security-experimental` and `code-quality-extended` for the two code languages and `actions-all` for the workflows — every suite CodeQL ships that produces actual findings rather than metrics or model-generator output, which is why the LGTM-family suites are deliberately left out (see the script's own header for exactly why). Any result fails the gate. The CodeQL CLI and its query packs are close to 2GB, so the script installs its own copy on first run into `~/.codeql-lu77u` and CodeQL's default pack cache `~/.codeql/packages`, both outside the repo and both persisted across runs; CI caches the same two paths with `actions/cache` so it isn't redownloaded on every job. There is deliberately no suppression mechanism — CodeQL's usual inline `lgtm[rule-id]` comment would itself be a `#` comment, which [rule 3](../CLAUDE.md) bans, so a finding is fixed or the code is restructured, and nothing is ever dropped from the suites, even where its stock form cannot be satisfied by application code. [`js/untrusted-data-to-external-api-more-sources`](https://codeql.github.com/codeql-query-help/javascript/js-untrusted-data-to-external-api/) is the one case here: its own documentation calls it a manual-audit query with no code-level sanitizer, and direct testing against this repo's real validation (a TypeScript type guard on a fetched array, extracting only primitive fields into a new object, a JSON round trip) confirmed none of it clears the taint, because the query's `Sanitizer` extension point has zero implementations in the shipped library. The documentation's own recommended fix is to extend its safe-API classes rather than sanitize application code, so [`scripts/codeql/lu77u-js-models/`](../scripts/codeql/lu77u-js-models/) is a small local query pack that does exactly that: a real, narrow model addition marking exactly the two packages this codebase's fetch-into-hook pattern hits (`react`, `react-router-dom`) as not being external security boundaries for this concern, since `fetch()` is the actual external call and is already covered as a source everywhere else. [`scripts/codeql/javascript-suite.qls`](../scripts/codeql/javascript-suite.qls) runs that re-modelled copy under the exact same rule id in place of the stock one, so the check still runs against every file and would still catch a real external-API sink — a database driver, a shell, a raw HTTP client — and so do its heuristic siblings, which real validation in this codebase already satisfies unmodified.
+[`scripts/codeql_scan.sh`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/scripts/codeql_scan.sh) builds a fresh CodeQL database for Python, JavaScript and the GitHub Actions workflows from a clean copy of the tracked (and untracked-but-not-gitignored) tree, then runs `security-and-quality`, `security-experimental` and `code-quality-extended` for the two code languages and `actions-all` for the workflows — every suite CodeQL ships that produces actual findings rather than metrics or model-generator output, which is why the LGTM-family suites are deliberately left out (see the script's own header for exactly why). Any result fails the gate. The CodeQL CLI and its query packs are close to 2GB, so the script installs its own copy on first run into `~/.codeql-lu77u` and CodeQL's default pack cache `~/.codeql/packages`, both outside the repo and both persisted across runs; CI caches the same two paths with `actions/cache` so it isn't redownloaded on every job. There is deliberately no suppression mechanism — CodeQL's usual inline `lgtm[rule-id]` comment would itself be a `#` comment, which [rule 3](https://github.com/sam-mg/lu77U-MobileSec/blob/main/CLAUDE.md) bans, so a finding is fixed or the code is restructured, and nothing is ever dropped from the suites, even where its stock form cannot be satisfied by application code. [`js/untrusted-data-to-external-api-more-sources`](https://github.com/github/codeql/blob/main/javascript/ql/src/experimental/heuristics/ql/src/Security/CWE-020/UntrustedDataToExternalAPI.ql) is the one case here: its own documentation calls it a manual-audit query with no code-level sanitizer, and direct testing against this repo's real validation (a TypeScript type guard on a fetched array, extracting only primitive fields into a new object, a JSON round trip) confirmed none of it clears the taint, because the query's `Sanitizer` extension point has zero implementations in the shipped library. The documentation's own recommended fix is to extend its safe-API classes rather than sanitize application code, so [`scripts/codeql/lu77u-js-models/`](https://github.com/sam-mg/lu77U-MobileSec/tree/main/scripts/codeql/lu77u-js-models) is a small local query pack that does exactly that: a real, narrow model addition marking exactly the two packages this codebase's fetch-into-hook pattern hits (`react`, `react-router-dom`) as not being external security boundaries for this concern, since `fetch()` is the actual external call and is already covered as a source everywhere else. [`scripts/codeql/javascript-suite.qls`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/scripts/codeql/javascript-suite.qls) runs that re-modelled copy under the exact same rule id in place of the stock one, so the check still runs against every file and would still catch a real external-API sink — a database driver, a shell, a raw HTTP client — and so do its heuristic siblings, which real validation in this codebase already satisfies unmodified.
 
-[`scripts/verify_install.sh`](../scripts/verify_install.sh) is the slowest gate by a wide margin, because it deliberately reuses nothing: a brand-new venv, `pip install -e .` from cold pulling every dependency straight from PyPI, then the two flags a first-time user would try. `-v`/`--version` has to print the exact version [`pyproject.toml`](../pyproject.toml) declares, catching packaging metadata that drifted from the source of truth. `-V`/`--verbose` starts the real web dashboard and — unlike almost every other CLI's `-v` — never exits on its own, since `-v` is version and `-V` is verbose here, a deliberate, documented inversion of the usual Unix convention (see [`cli/parser.py`](../lu77U_MobileSec/cli/parser.py)); the script starts it with the real, undocumented `--port`/`--no-browser` flags meant for exactly this kind of embedding, watches for a clean startup with no traceback, then stops it.
+[`scripts/verify_install.sh`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/scripts/verify_install.sh) is the slowest gate by a wide margin, because it deliberately reuses nothing: a brand-new venv, `pip install -e .` from cold pulling every dependency straight from PyPI, then the two flags a first-time user would try. `-v`/`--version` has to print the exact version [`pyproject.toml`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/pyproject.toml) declares, catching packaging metadata that drifted from the source of truth. `-V`/`--verbose` starts the real web dashboard and — unlike almost every other CLI's `-v` — never exits on its own, since `-v` is version and `-V` is verbose here, a deliberate, documented inversion of the usual Unix convention (see [`cli/parser.py`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/lu77U_MobileSec/cli/parser.py)); the script starts it with the real, undocumented `--port`/`--no-browser` flags meant for exactly this kind of embedding, watches for a clean startup with no traceback, then stops it. The dashboard is started with `HOME` pointed at a throwaway directory, because the settings location and the default output folder both derive from it, and a server started against the real ones reconciles the real scan folder at startup.
 
 Enable the hook once per clone:
 
 ```bash
-./scripts/install_hooks.sh    # sets core.hooksPath to .githooks
+./scripts/install_hooks.sh    # sets core.hooksPath to .githooks, enabling commit-msg and pre-push
 ```
 
-The hook lives at [`.githooks/pre-push`](../.githooks/pre-push) and is versioned rather than kept in `.git/hooks`, so one config setting points every clone at it. `git push --no-verify` bypasses it, which is exactly why [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs the identical four scripts — a bypassed push fails there instead.
+The hooks live at [`.githooks/pre-push`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/.githooks/pre-push) and [`.githooks/commit-msg`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/.githooks/commit-msg) and are versioned rather than kept in `.git/hooks`, so one config setting points every clone at them. `git push --no-verify` bypasses them, which is exactly why [`.github/workflows/ci.yml`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/.github/workflows/ci.yml) runs the identical five scripts — a bypassed push fails there instead.
 
 Two rules of engagement when a check fails:
 

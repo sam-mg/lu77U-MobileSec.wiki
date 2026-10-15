@@ -2,12 +2,12 @@
 
 ## Process model
 
-One process. `lu77U-MobileSec` parses arguments, then calls `serve()` in [`web/server.py`](../lu77U_MobileSec/web/server.py), which builds the FastAPI app and runs uvicorn on `127.0.0.1`.
+One process. `lu77U-MobileSec` parses arguments, then calls `serve()` in [`web/server.py`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/lu77U_MobileSec/web/server.py), which builds the FastAPI app and runs uvicorn on `127.0.0.1`.
 
 Inside that process:
 
 - FastAPI serves the JSON API, the scan WebSocket, and the built React SPA.
-- `JobManager` ([`web/jobs.py`](../lu77U_MobileSec/web/jobs.py)) runs scans on daemon threads, two at a time.
+- `JobManager` ([`web/jobs.py`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/lu77U_MobileSec/web/jobs.py)) runs scans on daemon threads, two at a time.
 - Scan state lives on the filesystem. `web/store.py` reads and writes `meta.json`, `result.json` and (in verbose runs) `scan.log` inside each scan folder, so state survives a restart.
 - `web/checkpoint.py` records per-stage and per-region progress inside the scan folder, so an interrupted scan resumes instead of re-running its model calls.
 - Long blocking calls that must not stall the event loop (device checks, PDF conversion, log reads) are dispatched with `asyncio.to_thread`.
@@ -34,20 +34,28 @@ lu77U_MobileSec/
 ├── detection/            framework detection + APK metadata extraction
 ├── framework_detector/   per-framework detectors and scoring
 ├── decompiler/           JADX / Blutter / hermes-decomp / react-native-decompiler /
-│                         ilspycmd wrappers, APK payload extraction,
+│                         ilspycmd / Ghidra wrappers, APK payload extraction,
+│                         Dart kernel source recovery, libapp.so snapshot strings,
+│                         Metro module splitting,
 │                         Xamarin assembly recovery (XALZ/XABA)
 ├── analyzers/
 │   ├── registry.py       framework name -> analyzer class
 │   ├── base.py           BaseAnalyzer: shared agent + scanner + enrichment code
 │   ├── java_kotlin_analyzer.py   JADX + androguard graph (SAST-first + leads)
-│   ├── flutter_analyzer.py       Blutter + asm/pp.txt graph
-│   ├── react_native_analyzer.py  hermes-decomp/react-native-decompiler + JS graph
+│   ├── flutter_analyzer.py       Blutter, kernel source or libapp.so strings + platform layer + overview
+│   ├── react_native_analyzer.py  Metro module tree (built-in or hermes-decomp)
+│   │                             + platform layer + overview
 │   ├── cordova_analyzer.py       assets/www extraction + HTML/JS graph
 │   ├── xamarin_analyzer.py       .NET assembly recovery + optional C# decompilation
 │   ├── flutter/, react_native/, cordova/, xamarin/   per-framework graph builders
+│   │                     (flutter/ and react_native/ also write the scan overview)
+│   ├── layout.py         directory names the cross-platform roots share
 │   ├── sast/             deterministic scanners: manifest, webview, network config,
 │   │                     TLS, injection, secrets, SDK inventory,
-│   │                     signature-derived-key, Semgrep
+│   │                     signature-derived-key, Flutter build mode, Dart TLS,
+│   │                     crypto and platform misuse, OAuth, credential storage,
+│   │                     hardcoded checks, screen capture, React Native and Dart
+│   │                     script rules, Semgrep; plugin-code demotion in the runner
 │   └── agent/
 │       ├── agent_loop.py     the bounded tool loop
 │       ├── tools.py          read/search/native + call-graph navigation tools
@@ -59,6 +67,9 @@ lu77U_MobileSec/
 │       │                     all import them without an import cycle
 │       ├── partition.py      split the call graph into disjoint regions
 │       ├── fanout.py         run one agent per region in parallel, merge
+│       ├── file_review.py    after the agents: every flagged file and native library
+│       │                     reviewed once, in parts, with no tools
+│       ├── native_loading.py which bundled native libraries the app's code loads
 │       ├── budget.py         wall-clock Deadline with throttle credit
 │       ├── leads.py          SAST findings as a per-region worklist
 │       ├── surfaces.py       attack-surface objectives and skills per sink family
@@ -75,17 +86,23 @@ lu77U_MobileSec/
 ├── report_generator/     JSON export, HTML builder, PDF engines
 ├── config/               settings, paths, credentials, prompts, constants
 ├── tools_checker/        readiness checks for JADX/Blutter/hermes-decomp/
-│                         react-native-decompiler and the active AI provider
+│                         react-native-decompiler/Ghidra and the active AI provider
 ├── utils/                CVSS, scoring, JSON repair, response parsing, output paths,
 │                         verbose sink, cancellation
 ├── skills/               markdown guidance injected into agent prompts
 └── frontend/             React + Vite + TypeScript source; builds into web/static
 
 scripts/build_frontend.sh  npm ci + vite build into web/static
+scripts/preflight.sh       runs all five push gates, as the pre-push hook and CI do
+scripts/check_commit_message.py
+                           the commit message push gate, also run by the commit-msg hook
+scripts/check_comment_style.py
+                           the commenting-standard push gate
 scripts/codeql_scan.sh     the CodeQL push gate; scripts/codeql/ holds its custom
                            JavaScript suite and local query pack
 scripts/verify_install.sh  the clean-install push gate: fresh venv, pip install -e .,
                            -v and -V
+.githooks/                 commit-msg and pre-push, enabled by scripts/install_hooks.sh
 tests/                     pytest suite (no device, model or network access)
 ```
 
@@ -101,12 +118,13 @@ flowchart TD
     E -- registered --> P{analyzer.preflight}
     P -- tool not configured --> R
     P -- ready --> F[Decompile / extract]
-    F --> S1[Deterministic scanners]
-    S1 --> S2[Build leads worklist]
-    S2 --> G[Code graph: ownership, class map, call graph]
+    F --> S1[Java/Kotlin only: deterministic scanners, then the leads worklist]
+    S1 --> G[Code graph: ownership, class map, call graph]
     G --> H[Partition into regions]
     H --> I[One agent per region, in parallel, budgeted]
-    I --> J[Merge, dedupe, attach code context]
+    I --> I2[File review: each flagged file and native library once]
+    I2 --> S3[Other frameworks: deterministic scanners, merged with the AI findings]
+    S3 --> J[Merge, dedupe, attach code context]
     J --> K{Device available and<br/>dynamic verification on?}
     K -- no --> L[Record reason, skip phase 2]
     K -- yes --> M[run_dynamic_verification]
@@ -122,7 +140,7 @@ flowchart TD
     Y --> Z[save result.json + meta summary]
 ```
 
-`AnalysisService.run()` in [`web/services/analysis_service.py`](../lu77U_MobileSec/web/services/analysis_service.py) is the only place this sequence is expressed. Everything below it is UI-agnostic.
+Only the Java/Kotlin analyzer runs the scanners before the agents, so their hits become the agents' worklist; the Flutter, React Native, Cordova and Xamarin analyzers run them after the agents and the file review, and merge the two sets. `AnalysisService.run()` in [`web/services/analysis_service.py`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/lu77U_MobileSec/web/services/analysis_service.py) is the only place this sequence is expressed. Everything below it is UI-agnostic.
 
 ## Progress phases
 
@@ -134,16 +152,16 @@ The worker emits `(phase, percent, message)` events. The UI shows both the name 
 | `detecting` | 10 | AnalysisService |
 | `analyzing` | 40 | AnalysisService |
 | `extracting` | 35 | Flutter / React Native / Cordova / Xamarin analyzers (payload out of the APK) |
-| `decompiling` | 45, 50, 58 | Whichever analyzer is active (JADX, Blutter, hermes-decomp/rn-decompiler, ILSpy) |
+| `decompiling` | 45, 50, 52, 54, 55, 58 | Whichever analyzer is active (JADX, Blutter or kernel-source recovery, the Metro splitter or hermes-decomp, ILSpy; JADX again for a Flutter or React Native platform layer) |
 | `sast` | 60 | Java/Kotlin analyzer (deterministic scanners, before the agent) |
 | `agentic_start` | 62, 64 | Whichever analyzer is active |
-| `agentic` | 64 → 82 | Region fan-out, one event per completed region |
+| `agentic` | 64 → 82 | Region fan-out, one event per completed region; 81 when the file review starts |
 | `agentic_done` | 82, 84 | Whichever analyzer is active (84 = scanners, for the non-Java frameworks that run them after) |
 | `device_check` | 63 | AnalysisService (phase 2 entry) |
 | `installing` | 65 | verifier |
 | `dynamic_verify` | 70 | verifier |
 | `dynamic_done` | 88 | AnalysisService |
-| `device_check`, `frida_setup`, `http_check`, `visual_check`, `ui_interact`, `runtime_analysis` | 88 → 91 | DynamicAnalyzer, remapped into the session band |
+| `device_check`, `app_info`, `frida_setup`, `http_check`, `visual_check`, `ui_interact`, `runtime_analysis` | 88 → 91 | DynamicAnalyzer, remapped into the session band |
 | `session_done` | 91 | AnalysisService |
 | `validating` | 88 | AnalysisService (gates + model review) |
 | `chaining` | 90, 91 | AnalysisService (chain building) |
@@ -175,7 +193,9 @@ Three distinct signals, all landing at a progress checkpoint rather than mid-wri
 
 `ScanCancelled` is re-raised through every intermediate `except Exception` handler so best-effort error handling cannot swallow it.
 
-On startup, `reconcile_orphans()` finds scans left `running` by a dead process. One with a usable checkpoint becomes `paused` with `pause_reason: "interrupted"`; one that never got far enough is failed. `auto_resume_interrupted()` then re-queues those, if `auto_resume` is on and the scan has not exceeded the auto-resume retry budget.
+On startup, `reconcile_orphans()` finds scans left queued or running by a server that is no longer alive. A worker that gets a slot runs a scan only if it is still queued (a stop, a delete or another server's reconciliation may have decided otherwise while it waited), and starting clears any earlier error. A scan records its owner (`boot_id`, `owner_pid`) when it is queued, not only when it starts, so a second server on the same machine leaves another live server's queued scans alone; before that, the preflight's clean-install check failed two scans a user's dashboard had queued. An orphan with a usable checkpoint becomes `paused` with `pause_reason: "interrupted"`, and so does one that was still queued, since it never started and its APK is still in its folder; a running orphan with no checkpoint is failed. `auto_resume_interrupted()` then re-queues those, if `auto_resume` is on and the scan has not exceeded the auto-resume retry budget.
+
+A scan whose AI provider stopped answering for a reason outside the app pauses itself rather than finishing with a hollow result. `provider_outage()` names the reason: `provider_quota` when every key's quota ran out, `provider_unreachable` when the provider's host could not be reached when the scan stopped using it (DNS failure, no network, connection refused; the provider clears that marker on its next successful call). `AnalysisService.run` skips the working-file cleanup, the checkpoint is kept, and the job stores the partial result and records `pause_reason` with `resume_after` 5 hours ahead for a quota or 10 minutes ahead for an unreachable host. A background task in `web/app.py` calls `resume_expired_quota_pauses()` every 300 seconds; with `auto_resume` on it re-queues each such scan whose `resume_after` has passed, up to 20 times between the two reasons (`quota_resume_attempts`), a budget separate from the interrupted-scan one. Before the unreachable case existed, a resumed scan run while the machine was offline was recorded as completed with no findings and its checkpoint deleted.
 
 Because a JADX run, a Frida download, or a provider call can outlive the 10-second wait in `stop_and_delete`, `_finish_meta` checks whether the scan folder still exists before writing. A worker finishing after its scan was deleted discards its result.
 

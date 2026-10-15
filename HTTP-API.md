@@ -15,7 +15,7 @@ CORS allows `http://localhost` and `http://127.0.0.1` with and without ports 517
 ### `GET /api/version`
 
 ```json
-{"name": "lu77U-MobileSec", "version": "0.1.4"}
+{"name": "lu77U-MobileSec", "version": "0.1.5"}
 ```
 
 Both values come from `pyproject.toml`; nothing carries a second copy.
@@ -27,13 +27,13 @@ Readiness gate for scanning. Polled by the dashboard; its access-log lines are f
 ```json
 {"jadx_configured": true, "ollama_configured": true,
  "blutter_configured": false, "hermes_decomp_configured": false,
- "rn_decompiler_configured": false,
+ "rn_decompiler_configured": false, "ghidra_configured": false,
  "ready_for_analysis": true}
 ```
 
 `ollama_configured` refers to the active provider, whichever it is. The name is historical.
 
-The three decompiler flags are informational; none factor into `ready_for_analysis`. A scan of the matching framework without its tool still runs; it degrades to a detection-only report. See [Configuration](Configuration.md#framework-decompiler-tools).
+The four optional-tool flags are informational; none factor into `ready_for_analysis`. A Flutter release build or a Hermes bundle without its decompiler still runs and degrades to a detection-only report; without Ghidra, native libraries are inspected by symbols and strings. `ilspycmd` (`xamarin_decompiler_path`) has no flag here, since a Xamarin scan without it still runs on the assembly strings. See [Configuration](https://github.com/sam-mg/lu77U-MobileSec/wiki/Configuration#framework-decompiler-tools).
 
 ## Scans
 
@@ -71,7 +71,7 @@ Newest first, read by globbing `meta.json` under the output base.
 {"meta": ScanMeta, "result": ScanResult | null}
 ```
 
-404 if unknown. `result` is null until the scan completes, except for a stopped or paused scan, which stores a partial result (see [Reports](Reports.md#partial-results)).
+404 if unknown. `result` is null until the scan completes, except for a stopped scan, which stores a partial result (see [Reports](https://github.com/sam-mg/lu77U-MobileSec/wiki/Reports#partial-results)), and a scan paused for provider quota, which stores what it had when the quota ran out.
 
 ### `GET /api/scans/{scan_id}/logs`
 
@@ -105,7 +105,7 @@ Signals a queued or running scan to stop, without deleting it. Terminal.
 
 ### `POST /api/scans/{scan_id}/pause`
 
-Stops the scan at its next checkpoint and keeps everything, so it can be resumed. `meta.status` becomes `paused` with `pause_reason: "user"`.
+Stops the scan at its next checkpoint and keeps everything, so it can be resumed. `meta.status` becomes `paused` with `pause_reason: "user"`. The server pauses scans itself too, with `pause_reason` `interrupted` (it died mid-scan, or the scan was still queued), `provider_quota` (the AI provider's account quota ran out, with `resume_after` set 5 hours ahead) or `provider_unreachable` (the provider could not be reached, with `resume_after` set 10 minutes ahead); see [Reports](https://github.com/sam-mg/lu77U-MobileSec/wiki/Reports#metajson).
 
 ```json
 {"pausing": "9f2c1a7b4d0e"}
@@ -115,7 +115,7 @@ Stops the scan at its next checkpoint and keeps everything, so it can be resumed
 
 ### `POST /api/scans/{scan_id}/resume`
 
-Re-queues a paused scan. It continues from `checkpoint/`, skipping completed stages and regions that already reported.
+Re-queues a paused scan, whatever paused it; an outage pause can be resumed before its `resume_after`. It continues from `checkpoint/`, skipping completed stages and regions that already reported. The file review after the agents has no checkpoint of its own, so a resume that reaches it runs it again; on Java/Kotlin the recorded `agents_done` stage already holds the review's findings and skips both.
 
 ```json
 {"resuming": "9f2c1a7b4d0e"}
@@ -197,7 +197,7 @@ These perform the same operations a scan performs, including pushing and startin
 
 ### `GET /api/settings`
 
-Full snapshot. Secrets are never included; each provider carries masked previews and a count.
+Full snapshot. Secrets are never included; each provider carries masked previews, each key's label (empty when it has none) and a count.
 
 ```json
 {
@@ -206,32 +206,45 @@ Full snapshot. Secrets are never included; each provider carries masked previews
                      "claude_cli", "copilot_cli", "kimi_cli", "codex_cli", "antigravity_cli"],
   "providers": {
     "ollama": {"name": "ollama", "display_name": "Ollama (local or cloud)",
-               "model": "glm-4.6:cloud", "mode": "cloud", "base_url": null,
+               "model": "gpt-oss:120b", "mode": "cloud", "base_url": null,
                "cloud_host": "https://api.ollama.com", "local_host": "http://localhost:11434",
                "max_concurrent_requests": 2,
                "has_api_key": true, "api_key_count": 2,
-               "api_keys": [{"index": 0, "masked": "sk-…abcd"},
-                            {"index": 1, "masked": "sk-…wxyz"}],
-               "default_model": "glm-4.6:cloud", "needs_api_key": true}
+               "api_keys": [{"index": 0, "masked": "sk-…abcd", "label": "abc@gmail.com"},
+                            {"index": 1, "masked": "sk-…wxyz", "label": ""}],
+               "default_model": "gpt-oss:120b", "needs_api_key": true, "is_cli": false},
+    "claude_cli": {"name": "claude_cli", "display_name": "Claude Code CLI (Claude Pro/Max)",
+                   "model": "", "default_model": "opus", "needs_api_key": false, "is_cli": true,
+                   "binary_path": "", "cli_binary": "claude",
+                   "cli_resolved_path": "/usr/local/bin/claude", "cli_found": true,
+                   "signin_hint": "Run `claude` once in a terminal and complete the browser sign-in.",
+                   "...": "..."}
   },
+  "vendors": [{"id": "claude", "label": "Claude", "api": "claude", "cli": "claude_cli"}, "..."],
+  "custom_presets": [{"label": "Groq (free tier)", "base_url": "https://api.groq.com/openai/v1",
+                      "model": "llama-3.3-70b-versatile"}, "..."],
   "jadx_path": "/opt/homebrew/bin/jadx",
   "blutter_path": "",
   "hermes_decomp_path": "",
   "rn_decompiler_path": "",
+  "ghidra_path": "",
   "output_dir": "",
   "output_dir_default": "/Users/you/Documents/lu77U-MobileSec",
   "dynamic_verification": true,
   "agent_memory": true,
   "pdf_generation": true,
   "auto_resume": true,
-  "agent_budget": {"max_steps_per_region": 40, "max_minutes": 45},
-  "agent_budget_limits": {"max_steps_per_region": [0, 500], "max_minutes": [0, 480]},
+  "agent_budget": {"max_steps_per_region": 40, "max_minutes": 45, "max_review_parts": 40},
+  "agent_budget_limits": {"max_steps_per_region": [0, 500], "max_minutes": [0, 480], "max_review_parts": [0, 400]},
   "max_concurrent_requests_range": [1, 20],
   "status": {"jadx_configured": true, "ollama_configured": true,
              "blutter_configured": false, "hermes_decomp_configured": false,
-             "rn_decompiler_configured": false, "ready_for_analysis": true}
+             "rn_decompiler_configured": false, "ghidra_configured": false,
+             "ready_for_analysis": true}
 }
 ```
+
+`vendors` is `PROVIDER_VENDORS`, the grouping the Settings page draws; `custom_presets` are the OpenAI-compatible endpoints it offers as one-click fills. A CLI provider's block carries the binary lookup but not `signed_in`, which needs a live probe and comes only from [`cli-status`](#get-apisettingscli-statusprovider).
 
 ### `PUT /api/settings`
 
@@ -241,23 +254,23 @@ Partial update. Only the keys present are applied.
 |---|---|
 | `active_provider` | string, one of the ten provider names (5 API-key: `ollama`, `claude`, `openai`, `gemini`, `custom`; 5 CLI: `claude_cli`, `copilot_cli`, `kimi_cli`, `codex_cli`, `antigravity_cli`) |
 | `jadx_path` | string |
-| `blutter_path`, `hermes_decomp_path`, `rn_decompiler_path` | string. Optional; see [Configuration](Configuration.md#framework-decompiler-tools) |
+| `blutter_path`, `hermes_decomp_path`, `rn_decompiler_path`, `ghidra_path` | string. Optional; see [Configuration](https://github.com/sam-mg/lu77U-MobileSec/wiki/Configuration#framework-decompiler-tools) |
 | `output_dir` | string, empty resets to the default |
 | `dynamic_verification`, `agent_memory`, `pdf_generation`, `auto_resume` | boolean |
-| `agent_budget` | `{max_steps_per_region?, max_minutes?}`, clamped to `agent_budget_limits` |
+| `agent_budget` | `{max_steps_per_region?, max_minutes?, max_review_parts?}`, clamped to `agent_budget_limits` |
 | `providers` | `{provider: {model?, mode?, base_url?, max_concurrent_requests?, binary_path?}}` |
 
 Returns the fresh snapshot. 400 with a message for an unknown provider, a rejected `base_url`, or an out-of-range numeric field.
 
 ### `POST /api/settings/credentials`
 
-Appends one key to the provider's pool.
+Appends one key to the provider's pool, with an optional label.
 
 ```json
-{"provider": "openai", "api_key": "sk-..."}
+{"provider": "openai", "api_key": "sk-...", "label": "abc@gmail.com"}
 ```
 
-A null or blank `api_key` clears the whole pool. Responds `{"ok": true, "provider": "openai"}`.
+A null or blank `api_key` clears the whole pool. Sending a key that is already stored, with a label, labels it instead of adding a duplicate. Responds `{"ok": true, "provider": "openai"}`; 400 for an unknown provider or a label over 80 characters or holding control or invisible formatting characters, in which case nothing is stored.
 
 ### `DELETE /api/settings/credentials/{provider}/{index}`
 
@@ -266,6 +279,16 @@ Removes one key from the pool by index.
 ```json
 {"ok": true, "provider": "openai"}
 ```
+
+### `PUT /api/settings/credentials/{provider}/{index}/label`
+
+Sets, changes or clears one stored key's label, by index; the key itself is never sent.
+
+```json
+{"label": "def@gmail.com"}
+```
+
+An empty or null `label` clears it. Responds `{"ok": true, "provider": "openai", "index": 1}`; 400 for an unknown provider, an index with no key, or a label the store refuses.
 
 ### `POST /api/settings/credentials/{provider}/reveal`
 
@@ -287,7 +310,7 @@ POST rather than GET so the key travels in the request body. A URL is the one pl
 {"provider": "openai", "models": ["gpt-4o", "..."]}
 ```
 
-Live listing where it is cheap, curated list otherwise. Any failure falls back to the curated list rather than erroring — except `custom`, which has no curated list at all and falls back to the single model configured for it (or `[]` if none is set).
+Live listing where it is cheap, curated list otherwise. Any failure falls back to the curated list rather than erroring — except `custom`, which has no curated list at all and falls back to the single model configured for it (or `[]` if none is set), and `ollama`, which has none either: local mode lists the local server's models, cloud mode fetches Ollama's public cloud catalogue live, and either returns `[]` when unreachable. See [AI providers](https://github.com/sam-mg/lu77U-MobileSec/wiki/AI-Providers#ollama).
 
 ### `GET /api/settings/cli-status/{provider}`
 
