@@ -32,7 +32,6 @@ The entry point is `lu77U-MobileSec`, defined in `pyproject.toml` as `lu77U_Mobi
 |---|---|---|
 | JADX | Every static scan | Path must be set in Settings. `brew install jadx` on macOS, or a release from https://github.com/skylot/jadx |
 | An AI provider | Every static scan | One of Ollama, Claude, OpenAI, Gemini, or a custom OpenAI-compatible endpoint. Several API keys per provider can be stored and are rotated on an exhausted quota. See [AI providers](https://github.com/sam-mg/lu77U-MobileSec/wiki/AI-Providers) |
-| Semgrep | The Semgrep pass in the deterministic scanner layer | Installed as a Python dependency (`semgrep>=1.100.0`), so it arrives with the package. Nothing to configure: it is found on `PATH` or run as `python -m semgrep` |
 
 A scan will not start until `/api/status` reports `ready_for_analysis: true`, which requires both a valid JADX path and a configured active provider. This gate is unaffected by whether Flutter/React Native tools are installed. See below.
 
@@ -60,7 +59,6 @@ Two frameworks need no external tool at all:
 | `adb` (Android platform-tools) | Dynamic verification, device endpoints | Must be on `PATH` |
 | A rooted emulator or device | Frida injection, CA installation, `run-as` inspection | An emulator running a Google APIs (not Play Store) image is the usual choice |
 | `objdump` (binutils) | The symbol table in `inspect_native` on `.so` libraries | Without it the string scan and security signals are still produced; with Ghidra configured the decompiled C does not need it |
-| mitmproxy | HTTPS interception check | Installed as a Python dependency, so normally already present |
 
 Frida server binaries are downloaded automatically per device architecture and cached; see [Dynamic verification](https://github.com/sam-mg/lu77U-MobileSec/wiki/Dynamic-Verification#frida-server-lifecycle).
 
