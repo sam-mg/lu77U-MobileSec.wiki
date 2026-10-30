@@ -196,7 +196,7 @@ After the loop, every `verified` and `refuted` verdict is read again with its ev
 
 ## HTTPS interception check
 
-`MitmproxyManager.run_https_check()` performs a full round trip rather than a presence check:
+It needs mitmproxy, an optional extra (`pip install "lu77U-MobileSec[mitmproxy]"`, or any `mitmdump` on `PATH`); without it the check stops at once with that install hint and the rest of the session continues. `MitmproxyManager.run_https_check()` performs a full round trip rather than a presence check:
 
 1. On macOS, try to add an Application Firewall exception for the running interpreter. macOS silently drops inbound connections from non-loopback sources, such as an emulator's virtual network, to binaries with no explicit rule.
 2. Install mitmproxy's CA into the device's system trust store, under the Android hash name. This needs root and a writable `/system`.

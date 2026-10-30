@@ -133,7 +133,7 @@ Two regexes carry comments about traps that failed silently:
 
 ### Semgrep
 
-Dependency `semgrep>=1.100.0`. Invoked as:
+An optional extra, `pip install "lu77U-MobileSec[semgrep]"` (`semgrep>=1.100.0`), or any `semgrep` on `PATH`; it is not a base dependency because its pinned dependencies carry known vulnerabilities (see [Installation](https://github.com/sam-mg/lu77U-MobileSec/wiki/Installation#python-package)). Without it this pass is skipped and the other scanners run as usual. Invoked as:
 
 ```
 semgrep scan --json --quiet --config <bundled rules> --metrics off --no-git-ignore --timeout 30

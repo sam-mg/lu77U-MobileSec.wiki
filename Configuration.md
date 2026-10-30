@@ -96,7 +96,7 @@ JADX is required. `ready_for_analysis` is `jadx_configured AND ollama_configured
 
 `xamarin_decompiler_path` differs from the other tool paths in two ways. It is the only one resolved from `PATH` when unset, since `ilspycmd` installs as a `dotnet` global tool. And it has no `PUT /api/settings` field and no Settings-page control: it has `get`/`set` accessors in `user_settings.py` and is read by the decompiler itself, but is set by editing `settings.json` directly.
 
-`GET /api/status` reports each as `blutter_configured` / `hermes_decomp_configured` / `rn_decompiler_configured` / `ghidra_configured` so the Settings page can show detection state. Advisory, not a checklist.
+`GET /api/status` reports each as `blutter_configured` / `hermes_decomp_configured` / `rn_decompiler_configured` / `ghidra_configured` so the Settings page can show detection state, and the two optional pip extras as `semgrep_available` / `mitmproxy_available`. Advisory, not a checklist.
 
 Enforcement is per scan, in `BaseAnalyzer.preflight()`, and reads the APK so it asks for the tool this app actually needs:
 

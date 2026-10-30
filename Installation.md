@@ -8,13 +8,17 @@ Requires Python 3.12 or newer.
 pip install lu77U-MobileSec
 ```
 
-Anthropic support is an optional extra, because the `anthropic` SDK is not a base dependency:
+Four parts are optional extras rather than base dependencies:
 
 ```bash
-pip install "lu77U-MobileSec[claude]"     # Claude provider
+pip install "lu77U-MobileSec[claude]"     # Claude provider (the anthropic SDK)
+pip install "lu77U-MobileSec[semgrep]"    # the Semgrep pass in the scanner layer
+pip install "lu77U-MobileSec[mitmproxy]"  # the HTTPS interception check in dynamic analysis
 pip install "lu77U-MobileSec[dev]"        # pytest, for running the test suite
-pip install "lu77U-MobileSec[all]"        # both
+pip install "lu77U-MobileSec[all]"        # all of the above
 ```
+
+Semgrep and mitmproxy are extras so that a default install carries no package with a known vulnerability. Their newest releases still pin older versions of `mcp` and `opentelemetry-api` (Semgrep) and `tornado` (mitmproxy) that have published vulnerabilities, in an MCP server and client, an incoming tracing-header parser and an HTTP server, none of which this tool runs. Either can also be installed outside the project's environment, with `brew install semgrep` / `brew install mitmproxy` or `pipx install`, and is found on `PATH`. Without Semgrep the Semgrep pass is skipped; without mitmproxy the HTTPS interception check is. The Settings page shows which are installed.
 
 From a checkout:
 
@@ -22,7 +26,7 @@ From a checkout:
 pip install -e .
 ```
 
-The install pulls in FastAPI, uvicorn, python-multipart, websockets, androguard, loguru, semgrep, the `ollama` client, frida 16.7.19, frida-tools, uiautomator2, mitmproxy, WeasyPrint and Pillow (not on Windows, where PDFs come from Edge), keyring, cryptography, platformdirs, httpx, Pygments, defusedxml, json_repair and colorama. The other API providers are reached over plain HTTPS through httpx, so they need no SDK; only Anthropic's is an extra. See `[project.dependencies]` in `pyproject.toml` for exact pins.
+The install pulls in FastAPI, uvicorn, python-multipart, websockets, androguard, loguru, the `ollama` client, frida 16.7.19, frida-tools, uiautomator2, WeasyPrint and Pillow (not on Windows, where PDFs come from Edge), keyring, cryptography, platformdirs, httpx, Pygments, defusedxml, json_repair and colorama. The other API providers are reached over plain HTTPS through httpx, so they need no SDK; only Anthropic's is an extra. See `[project.dependencies]` in `pyproject.toml` for exact pins.
 
 The entry point is `lu77U-MobileSec`, defined in `pyproject.toml` as `lu77U_MobileSec.cli.main:main`.
 

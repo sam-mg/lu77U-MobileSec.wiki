@@ -133,7 +133,7 @@ python -m pytest            # the suite on its own
 |---|---|
 | `test_cvss.py` | Base scores against FIRST's published vectors, severity bands, prefix and metric-order tolerance, an unparseable vector meaning "no score" rather than zero, a partial vector completed only when it states an attack vector and an impact, and the parser scoring the completed vector |
 | `test_utils.py` | Verbose-log redaction, URL and truncation helpers, and `find_tool` finding a tool beside the interpreter when its venv is not on `PATH` |
-| `test_metadata.py` | Name, version, description, author and homepage matching `pyproject.toml` everywhere (including the rendered report HTML and `/api/version`), and that `skills/` and `rules/` are declared as package data |
+| `test_metadata.py` | Name, version, description, author and homepage matching `pyproject.toml` everywhere (including the rendered report HTML and `/api/version`), that `skills/` and `rules/` are declared as package data, and that Semgrep and mitmproxy are optional extras rather than dependencies, reported in the readiness status, with an install hint when the HTTPS check finds mitmproxy missing |
 | `test_favicon.py` | The favicon on every page the tool serves or writes: inlined artwork matching the shipped file, both HTML entry points and both report builders referencing it, the built static directory containing what they link to |
 | `test_web_paths.py` | Static-file resolution against traversal and symlinks, scan-id validation, upload filename sanitising |
 | `test_scan_logs.py` | Per-scan log persistence: complete when verbose, and nothing written when not |

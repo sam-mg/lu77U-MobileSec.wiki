@@ -28,12 +28,13 @@ Readiness gate for scanning. Polled by the dashboard; its access-log lines are f
 {"jadx_configured": true, "ollama_configured": true,
  "blutter_configured": false, "hermes_decomp_configured": false,
  "rn_decompiler_configured": false, "ghidra_configured": false,
+ "semgrep_available": true, "mitmproxy_available": false,
  "ready_for_analysis": true}
 ```
 
 `ollama_configured` refers to the active provider, whichever it is. The name is historical.
 
-The four optional-tool flags are informational; none factor into `ready_for_analysis`. A Flutter release build or a Hermes bundle without its decompiler still runs and degrades to a detection-only report; without Ghidra, native libraries are inspected by symbols and strings. `ilspycmd` (`xamarin_decompiler_path`) has no flag here, since a Xamarin scan without it still runs on the assembly strings. See [Configuration](https://github.com/sam-mg/lu77U-MobileSec/wiki/Configuration#framework-decompiler-tools).
+The four optional-tool flags are informational; none factor into `ready_for_analysis`. A Flutter release build or a Hermes bundle without its decompiler still runs and degrades to a detection-only report; without Ghidra, native libraries are inspected by symbols and strings. `semgrep_available` and `mitmproxy_available` say whether those optional pip extras are installed (an executable on `PATH` or beside the interpreter); without them the Semgrep pass and the HTTPS interception check are skipped. `ilspycmd` (`xamarin_decompiler_path`) has no flag here, since a Xamarin scan without it still runs on the assembly strings. See [Configuration](https://github.com/sam-mg/lu77U-MobileSec/wiki/Configuration#framework-decompiler-tools).
 
 ## Scans
 
@@ -240,6 +241,7 @@ Full snapshot. Secrets are never included; each provider carries masked previews
   "status": {"jadx_configured": true, "ollama_configured": true,
              "blutter_configured": false, "hermes_decomp_configured": false,
              "rn_decompiler_configured": false, "ghidra_configured": false,
+             "semgrep_available": true, "mitmproxy_available": false,
              "ready_for_analysis": true}
 }
 ```
