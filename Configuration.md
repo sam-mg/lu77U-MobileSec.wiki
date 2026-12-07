@@ -201,7 +201,7 @@ Thirty skills ship:
 | `reading_obfuscated_code.md` | On reflective/dynamic-loading calls, or a path of one/two-letter segments |
 | `native_library_analysis.md` | With `offensive_android` on `inspect_native`, `.so`, `jni`, `native`; also region guidance for the native/crypto surface |
 | `packed_app_triage.md` | On packer markers: `jiagu`, `stubapp`, `dexhelper`, `secneo`, `nesec`, `stubshell`, `libshell`, `apkwrapper`, `packer`, `loadlibrary`, `attachbasecontext` |
-| `frida_hook_recipes.md` | On `cipher`, `secretkeyspec`, `messagedigest`, `mac`, `frida`, `hook`, `sharedpreferences`, `okhttp` keywords |
+| `frida_hook_recipes.md` | On `cipher`, `secretkeyspec`, `messagedigest`, `mac`, `frida`, `hook`, `sharedpreferences`, `okhttp` keywords. Hook recipes written for Frida 17, with a table of the Frida 16 calls Frida 17 removed and what to write instead; `tests/test_skills.py` fails if any skill teaches a removed call |
 | `objection_runtime_toolkit.md` | On `objection`, `sslpinning`, `keystore`, `sqlite`, root-detection keywords |
 | `evidence_discipline.md` | On `inspect_native`, or intent-launch / reachability / SBOM-and-advisory keywords |
 | `authorized_dynamic_testing.md` | On `inspect_native`, or `frida`/`mitmproxy`/`logcat`/scope keywords |

@@ -190,7 +190,7 @@ Model listing ([`ai/ollama_models.py`](https://github.com/sam-mg/lu77U-MobileSec
 
 Nothing is curated for Ollama any more: a hardcoded list went entirely stale within months, offering retired models that answered HTTP 410. The catalogue does not say which models a plan includes, though; on the free plan most cloud models answer HTTP 402, so the list can include models that will fail for a free account.
 
-[`ai/ollama_lifecycle.py`](https://github.com/sam-mg/lu77U-MobileSec/blob/main/lu77U_MobileSec/ai/ollama_lifecycle.py) detects, starts, selects and stops a local Ollama server for one run: `ollama serve` with a 30-second startup wait, polled every 0.5 s.
+The tool does not start or stop a local Ollama server: in local mode, run `ollama serve` (or the Ollama app) yourself before a scan. A module that started and stopped one per run, `ai/ollama_lifecycle.py`, was never called by anything, so it was removed when the test gate began requiring every module to be run by a test.
 
 Vision support is inferred from the model name (`llava`, `vision`, `-vl`, `moondream`, `minicpm-v`, `gemma3`, `pixtral`, `llama3.2-vision`, …).
 

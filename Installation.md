@@ -14,7 +14,7 @@ Four parts are optional extras rather than base dependencies:
 pip install "lu77U-MobileSec[claude]"     # Claude provider (the anthropic SDK)
 pip install "lu77U-MobileSec[semgrep]"    # the Semgrep pass in the scanner layer
 pip install "lu77U-MobileSec[mitmproxy]"  # the HTTPS interception check in dynamic analysis
-pip install "lu77U-MobileSec[dev]"        # pytest, for running the test suite
+pip install "lu77U-MobileSec[dev]"        # pytest, coverage and the pinned linters the push gates run
 pip install "lu77U-MobileSec[all]"        # all of the above
 ```
 
@@ -26,7 +26,7 @@ From a checkout:
 pip install -e .
 ```
 
-The install pulls in FastAPI, uvicorn, python-multipart, websockets, androguard, loguru, the `ollama` client, frida 16.7.19, frida-tools, uiautomator2, WeasyPrint and Pillow (not on Windows, where PDFs come from Edge), keyring, cryptography, platformdirs, httpx, Pygments, defusedxml, json_repair and colorama. The other API providers are reached over plain HTTPS through httpx, so they need no SDK; only Anthropic's is an extra. See `[project.dependencies]` in `pyproject.toml` for exact pins.
+The install pulls in FastAPI, uvicorn, python-multipart, websockets, androguard, loguru, the `ollama` client, frida 17.26.4, frida-tools, uiautomator2, WeasyPrint and Pillow (not on Windows, where PDFs come from Edge), keyring, cryptography, platformdirs, httpx, Pygments, defusedxml, json_repair and colorama. The other API providers are reached over plain HTTPS through httpx, so they need no SDK; only Anthropic's is an extra. See `[project.dependencies]` in `pyproject.toml` for exact pins.
 
 The entry point is `lu77U-MobileSec`, defined in `pyproject.toml` as `lu77U_MobileSec.cli.main:main`.
 

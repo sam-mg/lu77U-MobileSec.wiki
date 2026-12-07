@@ -82,7 +82,7 @@ Scan failures reach the browser as `Scan failed (ref: <8 hex>)`, with the except
 
 ## Outbound requests
 
-The tool makes network requests to: the configured AI provider (for Ollama cloud, also its public `/api/tags` model catalogue, fetched without a key), `api.github.com` and GitHub release downloads for frida-server, `https://www.google.com/` during the HTTPS interception check, and `http://www.google.com` opened on the device during the visual check. A custom provider `base_url` is checked against private ranges when saved, so a saved endpoint cannot be pointed at cloud metadata services or internal hosts.
+The tool makes network requests to: the configured AI provider (for Ollama cloud, also its public `/api/tags` model catalogue, fetched without a key), `api.github.com` and GitHub release downloads for frida-server (checked against a pinned SHA-256, or GitHub's published digest for an unpinned version), `registry.npmjs.org` for the `frida-java-bridge` tarball the Frida 17 script runtime is built from (checked against a pinned sha512), `https://www.google.com/` during the HTTPS interception check, and `http://www.google.com` opened on the device during the visual check. A custom provider `base_url` is checked against private ranges when saved, so a saved endpoint cannot be pointed at cloud metadata services or internal hosts.
 
 ## What this does not protect against
 

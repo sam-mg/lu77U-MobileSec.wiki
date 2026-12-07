@@ -187,7 +187,7 @@ Runs the real readiness checks. Root is checked first, then the Frida check and 
 ```json
 {
   "root": {"ok": true, "message": "Root access available"},
-  "frida": {"ok": true, "message": "Frida 16.7.19 running; 143 processes visible."},
+  "frida": {"ok": true, "message": "Frida 17.26.4 running; 143 processes visible."},
   "mitmproxy": {"ok": false, "message": "No HTTPS traffic captured — ..."}
 }
 ```

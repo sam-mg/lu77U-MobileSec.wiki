@@ -59,6 +59,14 @@ Client-side routing survives a hard reload because the server's catch-all return
 
 `components/Layout.tsx` renders the sidebar, header and routed page for every route above. On desktop the sidebar is `position: fixed` (not `sticky`) so it never moves as the page scrolls. It used to be `sticky` on a `flex h-full` container, but `index.css`'s `html,body,#root{height:100%}` resolved that container to exactly 100vh, which gave the sticky element zero scroll travel and made it scroll away with the page like a `static` one. Taking it out of flow entirely with `fixed` sidesteps that: the main column reserves `md:pl-64` to clear it, and the sidebar carries `backdrop-blur` since page content now scrolls beneath its translucent background rather than around it. The header stays `sticky top-0` and, once the same `h-full` was dropped from the root container, now actually sticks. The mobile nav drawer is unaffected: it was already `fixed`.
 
+The mobile drawer is a native `<dialog open aria-modal="true">` rather than an `<aside role="dialog">`, because oxlint's jsx-a11y rules (part of the [lint gate](https://github.com/sam-mg/lu77U-MobileSec/wiki/Development#the-push-gate)) prefer the native element to an ARIA role. A dialog brings the browser's own margins, height cap and text colour, so it carries `m-0 right-auto h-auto max-h-none text-inherit` to keep the full-height, left-anchored drawer. Whether it is open is stored as the path it was opened on (`navOpenAt`) and derived as `navOpenAt === pathname`, so navigating closes it without an effect that resets state after the route changes; Escape and the backdrop still close it explicitly.
+
+Other controls follow the same rule of using the native element:
+
+- The upload drop zone is a `<button type="button">`, disabled while an upload is running, with the hidden file input outside it, so it is reachable and operable from the keyboard.
+- `Segmented` (`ui.tsx`) is a `role="radiogroup"` labelled through `aria-labelledby` by a required `label` prop, and each option is a `<label>` around a visually hidden native radio, so arrow keys move the selection and the focus ring shows only for keyboard focus.
+- Form labels are tied to their controls with `htmlFor` and an id from `useId()`, the scan table's empty actions header carries a screen-reader-only "Actions", and the demo notice is an `<output>` rather than a `<div role="status">`.
+
 ## Scan controls
 
 Pause, Stop and Resume act immediately with no confirmation prompt, since all three are recoverable. Delete confirms.

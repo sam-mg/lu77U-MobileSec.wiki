@@ -93,13 +93,20 @@ lu77U_MobileSec/
 └── frontend/             React + Vite + TypeScript source; builds into web/static
 
 scripts/build_frontend.sh  npm ci + vite build into web/static
-scripts/preflight.sh       runs all five push gates, as the pre-push hook and CI do
+scripts/preflight.sh       runs all six push gates, as the pre-push hook and CI do
 scripts/check_commit_message.py
                            the commit message push gate, also run by the commit-msg hook
 scripts/check_comment_style.py
                            the commenting-standard push gate
-scripts/codeql_scan.sh     the CodeQL push gate; scripts/codeql/ holds its custom
-                           JavaScript suite and local query pack
+scripts/lint_check.sh      the lint push gate: flake8, PyMarkdown, ShellCheck, yamllint,
+                           actionlint, zizmor, oxlint, djLint and doc8, all pip packages
+scripts/pinned_version.py  reads each gate tool's exact pin from the dev extra and
+                           refuses any other installed version
+scripts/run_tests.sh       the test push gate: the suite under coverage, then
+                           scripts/check_test_reach.py fails on any module no test runs
+scripts/codeql_scan.sh     the CodeQL push gate over Python, JavaScript, Java and Actions;
+                           scripts/codeql/ holds its custom JavaScript suite and local
+                           query pack, scripts/check_codeql_coverage.py its file check
 scripts/verify_install.sh  the clean-install push gate: fresh venv, pip install -e .,
                            -v and -V
 .githooks/                 commit-msg and pre-push, enabled by scripts/install_hooks.sh

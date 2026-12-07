@@ -55,6 +55,7 @@ Every request failed to reach the provider's host (`nodename nor servname provid
 
 Decompilation is treated as failed only when the output directory is missing or empty; a non-zero exit with output present is tolerated, since JADX reports per-class failures that way.
 
+- The executable exists at the configured path. The verbose log says `JADX executable not found at: <path>` when it does not; older versions crashed with a `NameError` there instead of saying so.
 - The path points at the launcher script (`jadx`), not the GUI (`jadx-gui`).
 - Java is installed and on `PATH`. JADX is a JVM tool and fails with no useful message otherwise.
 - The APK is not an `.apks`, `.xapk` or split bundle. Only a single `.apk` is supported.
@@ -114,10 +115,13 @@ The result records `dynamic_session.reason`. Check:
 | `Root access is required for Frida.` | Not rooted. Use an emulator with a Google APIs image, not a Play Store image |
 | `frida-tools not found: frida-ps is neither on PATH nor beside the running Python.` | Install `frida-tools` into the environment this tool runs in; it ships as a dependency. A venv's own copy is found even when the venv is not activated. Older versions said `frida-tools not available on PATH.` whenever the venv was not on `PATH`, with the tool installed |
 | `Unsupported architecture: <abi>` | Only arm64-v8a, armeabi-v7a, x86_64 and x86 are mapped |
-| `Failed to download/extract frida-server` | No network access to GitHub releases, or the pinned version has no asset for that architecture |
+| `Failed to download/extract frida-server` | No network access to GitHub releases, the pinned version has no asset for that architecture, or the archive failed its checksum. The verbose log says which: `SHA256 mismatch for Frida archive: expected …, got …`, or `No checksum available for …; refusing to deploy it` for an unpinned version GitHub reports no digest for. Retry on a clean network; never replace the binary by hand |
 | `frida-server did not start.` | Usually SELinux or a stale process. Check `/data/local/tmp/frida-server` on the device |
+| `access violation accessing 0x0` from `Java.use` or `Java.perform` | The Java bridge failed to start because the app was still starting. Attaches already wait for a process to be two seconds old, and the agent is told to repeat the action once unchanged; a second failure means proving the finding another way |
+| `unable to find module 'libfoo.so'` | The app has not loaded that library yet. Open the screen that loads it in an adb step first |
+| The app crashes once a script is loaded | Caused by the instrumentation, not the app: known on Android 16 when Java hooks run in a spawned app, and with this bridge on Android 17 arm64. Such a crash is never evidence of a memory-safety finding |
 
-The on-device server version is derived from the installed `frida` Python binding, pinned to 16.x deliberately: Frida 17 removed the built-in `Java` global from raw `create_script` scripts, which the verification hooks use. Upgrading past 16.x breaks phase 2 hooks even though the connection succeeds.
+The on-device server version is derived from the installed `frida` Python binding, pinned to one vetted release (17.26.4) rather than the latest, because new Frida release lines regularly break Android before a later patch repairs them. Frida 17 no longer builds the Java bridge into scripts, so hooks run inside a runtime compiled from a pinned `frida-java-bridge` (7.0.13), downloaded and verified on first use. If a hook reports that `Java` is undefined, the bridge could not be downloaded or verified: check network access to registry.npmjs.org, or delete the cached `runtime-java-bridge-*` folder under the Frida cache directory to fetch it again.
 
 If the loop aborts with "a device tool failed identically 3 times in a row", the runtime environment is broken rather than the finding being unprovable; the message names the failing call.
 
